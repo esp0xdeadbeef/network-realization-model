@@ -24,6 +24,16 @@
     network-control-plane-model.inputs.network-labs.follows = "network-labs";
     network-labs.url = "github:esp0xdeadbeef/network-labs";
     network-labs.inputs.nixpkgs.follows = "nixpkgs";
+    # ONE COPY OF EACH MODEL IN THE GRAPH. network-labs depends on this
+    # repository AND on the schema, so without these `follows` Nix cannot see
+    # that the pair below is the same nodes as the root pair -- it forks a
+    # duplicate snapshot of the whole graph instead. Measured in the
+    # network-labs renderer matrix: the fork pinned
+    # network-realization-schema@730ca4f, a revision no warm store carried, so
+    # every test that evaluated this flake tried to DOWNLOAD it from GitHub and
+    # died with "Could not resolve host" once the store was closed.
+    network-labs.inputs.network-realization-model.follows = "";
+    network-labs.inputs.network-realization-schema.follows = "network-realization-schema";
   };
 
   outputs =
