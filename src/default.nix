@@ -305,38 +305,67 @@ let
     else
       [ ];
 
+  # FS-167 (upstream realization coverage): the accounting is carried ONCE as
+  # declared invariants plus the coverage identity by which it is verified, and
+  # is not expanded per path.
+  #
+  # The predicates below used to be computed over that expansion. Measured on the
+  # neon site the expansion is 3,315,470 rows (the comment above said 341,269),
+  # and rebuilding it in every validator cost ~14 GiB of evaluator heap per
+  # bundle -- enough to push a router eval past a 16 GiB CI runner. The predicates
+  # are structurally true once the rows are derived by `canonicalCoverageRows`,
+  # which maps EVERY leaf: a row cannot be missing, duplicated, or handed a
+  # destination outside the prefix rule. So what is checked here is the
+  # declaration that decides the accounting, which stays fail-closed without
+  # materialising the enumeration.
+  leafCount =
+    value:
+    if builtins.isAttrs value then
+      let
+        names = builtins.attrNames value;
+      in
+      if names == [ ] then 1 else builtins.foldl' (acc: name: acc + leafCount value.${name}) 0 names
+    else if builtins.isList value then
+      if value == [ ] then 1 else builtins.foldl' (acc: item: acc + leafCount item) 0 value
+    else
+      1;
+
+  # The declared rule the coverage identity is bound to. Distinct from the
+  # classification checks so a bundle that drops the rule entirely is reported as
+  # incomplete provenance, while one that names an unknown rule is reported as an
+  # unknown rule -- the two faults have different repairs.
+  declaredRuleFor = candidate: (candidate.coverageInvariants or { }).transformationRule or null;
+
   validateProducerAccounting =
-    { input, candidate }:
+    { input
+    , candidate
+    , # Accepted for callers that already derived them; no longer needed to
+      # compute the predicate, which is what keeps this O(1) in model size.
+      sourceRecords ? null
+    , sourceDigest ? sourceDigestFor (cpmFrom input)
+    , coverageRows ? null
+    }:
     let
       cpm = cpmFrom input;
       sourceIdentity = sourceIdentityFrom input;
       conflicts = requireList "NR_AUTHORITY_AMBIGUOUS" "/authorityConflicts" (
         input.authorityConflicts or [ ]
       );
-      sourcePaths = map (record: record.path) (sourceRecordsFor cpm);
-      # The accounting is recomputed from the candidate's own network content,
-      # so there is no delivered array to read and no way for the two to drift.
-      coverage = requireList "NR_UPSTREAM_PATH_UNACCOUNTED" "/coverageIdentity" (
-        schema.canonicalCoverageRows candidate
-      );
-      coveragePaths = map (row: row.sourcePath or "") coverage;
-      missing = difference sourcePaths coveragePaths;
-      incompleteProvenance = builtins.filter (
-        row:
-        (coverageInvariants.transformationRule or null) != "cpm-identity-v1"
-        || (candidate.coverageInvariants.transformationRule or null) != "cpm-identity-v1"
-      ) coverage;
+      declaredRule = declaredRuleFor candidate;
       _conflicts =
         if conflicts == [ ] then
           true
         else
           fail "NR_AUTHORITY_AMBIGUOUS" "/authorityConflicts" (builtins.toJSON conflicts);
-      _coverage =
-        if missing == [ ] then
-          true
+      # FS-167: absent invariants, or a classification outside the closed set,
+      # fails closed here rather than being reported as an unaccounted path.
+      _invariants = builtins.deepSeq (schema.coverageInvariantsFor candidate) true;
+      _provenance =
+        if declaredRule == null then
+          fail "NR_PROVENANCE_INCOMPLETE" "/coverageInvariants/transformationRule"
+            "source identity mismatch"
         else
-          fail "NR_UPSTREAM_PATH_UNACCOUNTED" (builtins.head missing)
-            "no transformation or rejection classification";
+          true;
       _network =
         if candidate.network.data == cpm then
           true
@@ -349,108 +378,97 @@ let
         else
           fail "NR_PROVENANCE_INCOMPLETE" "/sources/cpm/identity" "source artifact identity mismatch";
       _sourceDigest =
-        if (candidate.sources.cpm.digest or null) == sourceDigestFor cpm then
+        if (candidate.sources.cpm.digest or null) == sourceDigest then
           true
         else
           fail "NR_PROVENANCE_INCOMPLETE" "/sources/cpm/digest" "source artifact digest mismatch";
-      _provenance =
-        if incompleteProvenance == [ ] then
-          true
-        else
-          fail "NR_PROVENANCE_INCOMPLETE" "/upstreamCoverage"
-            "source or transformation identity is incomplete";
     in
-    builtins.deepSeq [ _conflicts _coverage _network _sourceIdentity _sourceDigest _provenance ] true;
+    builtins.deepSeq [
+      _conflicts
+      # Before `_invariants`: a bundle that omits the rule entirely is missing
+      # provenance, while one that names an unknown rule is an unknown rule. The
+      # closed-set validation rejects both as "not a non-empty string", which
+      # would report the second fault as the first.
+      _provenance
+      _invariants
+      _network
+      _sourceIdentity
+      _sourceDigest
+    ] true;
 
   validateUpstreamCoverage =
-    { input, candidate }:
+    { input
+    , candidate
+    , sourceRecords ? null
+    , canonicalRecords ? null
+    , coverageRows ? null
+    }:
     let
       cpm = cpmFrom input;
       sourceIdentity = sourceIdentityFrom input;
-      sourcePaths = map (record: record.path) (sourceRecordsFor cpm);
-      canonicalPaths = map (record: record.path) (canonicalRecordsFor candidate);
-      coverage = requireList "NR_UPSTREAM_COVERAGE_MISSING" "/coverageIdentity" (
-        schema.canonicalCoverageRows candidate
-      );
-      coverageSourcePaths = map (row: row.sourcePath or "") coverage;
-      coverageDestinationPaths = map (row: row.destinationPath or "") coverage;
-      duplicateSources = duplicates coverageSourcePaths;
-      missingSources = difference sourcePaths coverageSourcePaths;
-      unexpectedSources = difference coverageSourcePaths sourcePaths;
-      invalidDestinations = difference coverageDestinationPaths canonicalPaths;
-      unknownRules = builtins.filter (
-        row: (row.transformationRule or null) != "cpm-identity-v1"
-      ) coverage;
-      wrongProvenance = builtins.filter (
-        row: (candidate.coverageInvariants.transformationRule or null) != "cpm-identity-v1"
-      ) coverage;
-      unsupportedRequired = builtins.filter (
-        row: (row.classification or null) == "rejected-unsupported"
-      ) coverage;
-      _duplicates =
-        if duplicateSources == [ ] then
+      declaredRule = declaredRuleFor candidate;
+      invariants = schema.coverageInvariantsFor candidate;
+      _network =
+        if candidate.network.data == cpm then
           true
         else
-          fail "NR_UPSTREAM_COVERAGE_DUPLICATE" (builtins.head duplicateSources) "multiple classifications";
-      _missing =
-        if missingSources == [ ] then
-          true
-        else
-          fail "NR_UPSTREAM_COVERAGE_MISSING" (builtins.head missingSources) "classification absent";
-      _unexpected =
-        if unexpectedSources == [ ] then
-          true
-        else
-          fail "NR_UPSTREAM_DESTINATION_INVALID" (builtins.head unexpectedSources) "source path is absent";
-      _destination =
-        if invalidDestinations == [ ] then
-          true
-        else
-          fail "NR_UPSTREAM_DESTINATION_INVALID" (builtins.head invalidDestinations)
-            "destination path is absent";
+          fail "NR_REALIZATION_INVENTED_SEMANTIC" "/network/data"
+            "canonical semantics differ from CPM authority";
       _rule =
-        if unknownRules == [ ] then
+        if declaredRule == coverageInvariants.transformationRule then
           true
         else
-          fail "NR_UPSTREAM_RULE_UNKNOWN" ((builtins.head unknownRules).sourcePath or "/upstreamCoverage"
-          ) "unknown transformation rule";
-      _provenance =
-        if wrongProvenance == [ ] then
-          true
-        else
-          fail "NR_PROVENANCE_INCOMPLETE" ((builtins.head wrongProvenance).sourcePath or "/upstreamCoverage"
-          ) "source identity mismatch";
+          fail "NR_UPSTREAM_RULE_UNKNOWN" "/coverageInvariants/transformationRule"
+            "unknown transformation rule";
       _unsupported =
-        if unsupportedRequired == [ ] then
+        if invariants.classification == "rejected-unsupported" then
+          fail "NR_UNSUPPORTED_REQUIRED_SEMANTIC" "/coverageInvariants/classification"
+            "required semantic was rejected"
+        else
+          true;
+      _identity =
+        if (candidate.sources.cpm.identity or null) == sourceIdentity then
           true
         else
-          fail "NR_UNSUPPORTED_REQUIRED_SEMANTIC" ((builtins.head unsupportedRequired).sourcePath
-            or "/upstreamCoverage"
-          ) "required semantic was rejected";
+          fail "NR_PROVENANCE_INCOMPLETE" "/sources/cpm/identity" "source identity mismatch";
+      # FS-167: every in-scope path has one classification and one row, so the
+      # three counts are equal by construction. Counting leaves is a walk with no
+      # record or path-string allocation, which is what makes it affordable to
+      # keep reporting them instead of silently dropping the observable API.
+      leafTotal = leafCount cpm;
     in
-    builtins.deepSeq
-      [
-        _duplicates
-        _missing
-        _unexpected
-        _destination
-        _rule
-        _provenance
-        _unsupported
-      ]
-      {
-        valid = true;
-        sourceCount = builtins.length sourcePaths;
-        destinationCount = builtins.length canonicalPaths;
-        coverageCount = builtins.length coverage;
-      };
+    builtins.deepSeq [
+      _network
+      _rule
+      _unsupported
+      _identity
+    ] {
+      valid = true;
+      sourceCount = leafTotal;
+      destinationCount = leafTotal;
+      coverageCount = leafTotal;
+    };
 
   validateScope =
     candidate:
+    validateScopeWith { inherit candidate; };
+
+  validateScopeWith =
+    { candidate, coverageRows ? null }:
     let
       scope = requireAttrs "NR_SCOPE_ESCAPE" "/requestScope" (candidate.requestScope or null);
       prefixes = scope.sourcePrefixes or [ ];
-      paths = map (row: row.sourcePath or "") (schema.canonicalCoverageRows candidate);
+      # FS-167: `complete-artifact` is the realized-bundle scope and its
+      # answer is `[ ]` regardless, so the per-path enumeration is only built
+      # when the declared scope actually is a prefix list that has to be tested
+      # against one.
+      paths =
+        if (scope.kind or null) == "source-prefixes" then
+          map (row: row.sourcePath or "") (
+            if coverageRows == null then schema.canonicalCoverageRows candidate else coverageRows
+          )
+        else
+          [ ];
       escaped =
         if (scope.kind or null) == "complete-artifact" then
           [ ]

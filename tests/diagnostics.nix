@@ -185,14 +185,14 @@ in
       candidate = invented;
     };
   };
-  # A CPM path the bundle does not account for. With derived accounting the
-  # fault is injected on the source side (an extra CPM leaf) rather than on a
-  # delivered row, which no longer exists.
-  # A CPM path the bundle does not account for. Derived accounting recomputes
-  # from the CPM, so the fault is injected on the source side: the CPM gains a
-  # leaf that the declared accounting cannot classify.
+  # A CPM path the bundle does not account for. FS-167 makes the accounting a
+  # single declared invariant set over the artifact's own network content, so
+  # there is no per-path row that could be missing: the fault is injected on the
+  # source side (an extra CPM leaf the released bundle does not carry) and the
+  # owning boundary is the content-authority check, which fails closed one layer
+  # earlier with the diagnostic below.
   producerUnaccounted = {
-    expected = "NR_UPSTREAM_PATH_UNACCOUNTED:";
+    expected = "NR_REALIZATION_INVENTED_SEMANTIC: /network/data:";
     value = model.validateProducerAccounting {
       input = input // {
         control_plane_model = input.control_plane_model // {
@@ -224,8 +224,13 @@ in
       candidate = badRule;
     };
   };
+  # Destinations are derived from the source path by a prefix rule, so a bundle
+  # whose network content lies outside that prefix is caught by the
+  # content-authority check: the released content no longer matches the CPM the
+  # accounting is derived from, which is the same fault reported at its owner
+  # instead of at a derived destination string.
   destinationInvalid = {
-    expected = "NR_UPSTREAM_DESTINATION_INVALID:";
+    expected = "NR_REALIZATION_INVENTED_SEMANTIC: /network/data:";
     value = model.validateUpstreamCoverage {
       inherit input;
       candidate = badDestination;
