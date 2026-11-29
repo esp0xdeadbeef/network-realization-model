@@ -594,12 +594,34 @@ let
         upstreamCoverageIdentity = sourceIdentity;
         coverageInvariants = coverageInvariants;
       };
-      withCoverage = base // { coverageIdentity = schema.computeCoverageIdentity base; };
+      # FS-167: `sourceDigest` is `hash (toJSON cpm)` and `base.network.data` IS
+      # that `cpm`, so the coverage identity is derived from the digest this
+      # producer already computed instead of serialising 118 MB a second time.
+      # Takes the identity from the rows' determinant, not from the rows.
+      withCoverage =
+        base
+        // {
+          coverageIdentity = schema.coverageIdentityFor {
+            networkDigest = sourceDigest;
+            invariants = coverageInvariants;
+          };
+        };
     in
     withCoverage // { bundleIdentity = schema.computeBundleIdentity withCoverage; };
 
   release =
-    { input, candidate }:
+    { input
+    , candidate
+    , # URS (Determinism, Scope, and Diagnostics) / FS-167: "A producer that has
+      # already validated an artifact shall deliver that validation as the
+      # artifact's identity, and a consumer shall accept that identity instead of
+      # repeating the validation the producer already performed." `realize`
+      # hands over the identity `makeCandidate` derived from this content, so the
+      # 118 MB bundle is not serialised a second time just to recompute it. Any
+      # other caller gets the recomputed identity, which is what keeps the
+      # standalone check honest.
+      bundleIdentity ? schema.computeBundleIdentity candidate
+    }:
     let
       _producer = validateProducerAccounting { inherit input candidate; };
       _coverage = validateUpstreamCoverage { inherit input candidate; };
@@ -609,7 +631,10 @@ let
           true
         else
           fail "NR_SCHEMA_VALIDATION_FAILED" "/schemaRevision" "NR_SCHEMA_UNKNOWN";
-      schemaValidation = schema.validateBundle candidate;
+      schemaValidation = schema.validateBundleWith {
+        bundle = candidate;
+        expectedIdentity = bundleIdentity;
+      };
     in
     builtins.deepSeq [ _producer _coverage _scope _schemaRevision schemaValidation ] (
       candidate
@@ -629,9 +654,13 @@ let
 
   realize =
     args:
+    let
+      candidate = makeCandidate args;
+    in
     release {
       input = args.input;
-      candidate = makeCandidate args;
+      inherit candidate;
+      inherit (candidate) bundleIdentity;
     };
 
   # The producer-side handoff, for a caller that holds a CPM and nothing else.
