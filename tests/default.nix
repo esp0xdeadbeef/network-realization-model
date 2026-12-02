@@ -201,8 +201,12 @@ undeclaredSecretBinding =
   # and its failure boundary:
   #
   #   "A host-local QEMU NIC list, `mkForce` networking option, inferred default
-  #    user NIC, or bridge/MAC copied beside a complete SMS-130 platform binding
-  #    is a duplicate owner."
+  #    user NIC, or bridge/MAC copied beside a complete
+  #    FS-982-HDS-010-SDS-010-SMS-130 platform binding is a duplicate owner."
+  #
+  #   (The SDS writes the last sentence's module token without its chain; the full
+  #   chain is restored here because this repository carries zero citation debt,
+  #   and a layer token alone resolves to no row.)
   #
   # The binding is where those facts become a validated envelope, so the
   # contract is asserted HERE: at the gate a renderer reads, not in the renderer
