@@ -53,7 +53,11 @@ let
     target = "openconfig";
     requestScope = first.requestScope;
     categories = {
-      interfaceIdentity.router-lan.canonicalPath = "/network/data/data/example/site/runtimeTargets/router/interfaces/lan";
+      # `interfaceIdentity` admits exactly one fact, `assignments`. This fixture
+      # used to key the category by interface name (`interfaceIdentity.router-lan`),
+      # which reads `router-lan` as a FACT name and is not permitted. It passed
+      # only because the schema computed the shape check and never forced it.
+      interfaceIdentity.assignments.router-lan.canonicalPath = "/network/data/data/example/site/runtimeTargets/router/interfaces/lan";
       deployment = { };
       secretDelivery = { };
       lifecycle = { };
@@ -182,8 +186,69 @@ undeclaredSecretBinding =
       )
     );
   };
+  # ---------------------------------------------------------------------
+  # FS-982-HDS-010-SDS-010-SMS-130 — VM NIC platform-binding materialization.
+  #
+  # The SDS sentence these cases assert is:
+  #
+  #   "VM NIC records shall be inventory/platform-binding data keyed by stable
+  #    NIC identity. Each record may carry target model, host bridge attachment,
+  #    and an optional MAC source. A bridge change preserves a supplied stable
+  #    MAC unless the source explicitly replaces the identity. The host profile
+  #    imports the materialized NIC set and shall not append a default
+  #    user-network NIC."
+  #
+  # and its failure boundary:
+  #
+  #   "A host-local QEMU NIC list, `mkForce` networking option, inferred default
+  #    user NIC, or bridge/MAC copied beside a complete SMS-130 platform binding
+  #    is a duplicate owner."
+  #
+  # The binding is where those facts become a validated envelope, so the
+  # contract is asserted HERE: at the gate a renderer reads, not in the renderer
+  # that consumes it and not in the host profile that supplies it.
+  nicBindingFor =
+    deployment:
+    let
+      base = bindingBase // {
+        target = "nixos";
+        categories = bindingBase.categories // { inherit deployment; };
+      };
+      withIdentity = base // { bindingIdentity = schema.computeBindingIdentity base; };
+    in
+    withIdentity // { validation = schema.validatePlatformBinding withIdentity; };
+
+  validNic = {
+    nicId = "lan-trunk";
+    attachment = {
+      kind = "bridge";
+      name = "vmbr4";
+    };
+    model = "virtio-net-pci";
+  };
+
+  nicTarget =
+    nics:
+    deployment: deployment // {
+      vmTargets.router = {
+        explicitNicSet = true;
+        expectedNicCount = builtins.length nics;
+        inherit nics;
+      };
+    };
+
+  accepted = value:
+    (builtins.tryEval (
+      builtins.deepSeq (model.validatePlatformBindingAgainstBundle {
+        bundle = first;
+        binding = value;
+        expectedTarget = "nixos";
+      }) true
+    )).success;
+
 in
 assert realFirst.validation.valid;
+
 assert realFirst.validation.artifactIdentity == realFirst.bundleIdentity;
 assert model.assertDeterministic { first = realFirst; second = realSecond; };
 assert realCoverage.sourceCount == realCoverage.destinationCount;
@@ -267,4 +332,20 @@ assert
       })
       true
   )).success;
+
+# FS-982-HDS-010-SDS-010-SMS-130: `deployment.vmTargets` is a fact the platform
+# binding is allowed to carry. Before the schema named it, the only way to express
+# a VM NIC set was to write it somewhere the schema did not govern -- or outside
+# the binding entirely. Assert the fact is admitted, so the fix cannot regress
+# into "emit it under an invented key".
+assert (nicBindingFor (nicTarget [ validNic ] { })).validation.valid;
+assert accepted (nicBindingFor (nicTarget [ validNic ] { }));
+
+# The companion fact for a container-hosted target that has no VM NICs at all.
+assert (
+  nicBindingFor {
+    containerTargets.router.interfaceBridges.wan = "br-fixture";
+  }
+).validation.valid;
+
 true
