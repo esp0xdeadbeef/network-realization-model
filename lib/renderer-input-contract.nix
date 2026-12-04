@@ -124,6 +124,15 @@
     why = "route family when the producer states it; the renderer must not fall back to `hasInfix \":\"`";
   }
 
+  # ------------------------------------------ the firewall rule set (full profile)
+  {
+    path = [ "**" "canonicalFirewallRules" ];
+    profile = "full";
+    shape = "object";
+    required = false;
+    why = "THE FIREWALL RULE SET (input/forward/output/nat + runtimeAddressSets). While this resolves nowhere the renderer must build rules (firewall/policy/**, nuked); a rule with a runtime-learned address names an nft set here rather than losing static config. Flip to required = true with the CPM producer.";
+  }
+
   # ------------------------------------------------ the policy plan (full profile)
   {
     path = [ "**" "canonicalPolicyRules" ];
