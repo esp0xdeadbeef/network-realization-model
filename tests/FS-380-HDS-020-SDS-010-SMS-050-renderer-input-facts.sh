@@ -141,3 +141,18 @@ contract="$(nix eval --json --no-write-lock-file --impure --file "${repo_root}/l
 contract_out="$(jq -r --argjson contract "${contract}" -f "${repo_root}/tests/lib/renderer-input-contract.jq" "${bundle}")"
 [[ -z "${contract_out}" ]] || fail "F7: renderer-input contract violations: ${contract_out}"
 pass "F7: every renderer-input contract entry resolves against the bundle (required ones present)"
+
+
+# F8: THE MODEL-CONTRACT FACTS A RENDERER USED TO CHECK ITSELF.
+#
+# `network-renderer-nixos/s88/ControlModule/render/model-contract-diagnostics.nix`
+# produced four of these by reading `controlPlane.model` — the legacy direct-CPM
+# shape a renderer may not consume (FS-310-HDS-040-SDS-010-SMS-100/101). The checks
+# are real, so they live here, at the boundary that owns them: a violation is a
+# producer defect the renderer must not paper over. The program is a file
+# (`tests/lib/model-contract-checks.jq`) so the shell cannot mangle it.
+contract_issues="$(jq -r -f "${repo_root}/tests/lib/model-contract-checks.jq" "${bundle}")"
+[[ -z "${contract_issues}" ]] || fail "F8: model-contract facts missing from the realized bundle:
+${contract_issues}"
+
+pass "F8: model-contract facts (DNS recursion intent, reservation publication, PPPoE PD, IPv6 public ingress) are carried by the bundle"

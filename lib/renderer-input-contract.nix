@@ -17,6 +17,10 @@
 #   scope = "binding"    supplied by the validated platform binding (VM NICs and
 #                        their adapters), never by the canonical bundle.
 #   scope = "variant"    alternative spellings of one fact (prefix | sourceFile).
+#   pending = true       the collection is named and contract-tracked, but CPM does
+#                        not publish it yet. The jq check skips it (it cannot be
+#                        satisfied), and removing the flag is the acceptance of the
+#                        producer change -- it is deliberately visible in the diff.
 #
 # A `wan -> lan` bundle is therefore legal with NO lane, NO policy table and NO
 # policyRoutingSourcePrefixes; what it may never do is make the renderer invent a
@@ -92,6 +96,48 @@
     why = "the other spelling: the prefix does not exist until the provider writes the file";
   }
 
+  # ------------------------------------------------- the route collections
+  {
+    path = [ "**" "canonicalRoutes" ];
+    profile = "full";
+    shape = "array";
+    required = false;
+    pending = true;
+    why = "THE ROUTE COLLECTION. The renderer reads `containerModel.canonicalRoutes` (container-networks.nix:5; policy-routing.nix groups lane routes by `route.lane`), but the realized bundle does not carry the collection today -- routes reach the renderer through each interface's `routes.ipv4/ipv6` instead. The per-interface entries below cover what the renderer maps now; this entry tracks the collection so the producer cannot add routes to it while the projection silently drops them, and it flips to required when CPM publishes it.";
+  }
+  {
+    path = [ "**" "canonicalRoutes" "*" "dst" ];
+    profile = "full";
+    shape = "string";
+    required = false;
+    pending = true;
+    why = "a canonical route states its destination; identity keys per schema `canonicalIdentities.canonicalRoutes` = target/family/dst/gateway/tableId/metric";
+  }
+  {
+    path = [ "**" "canonicalRoutes" "*" "tableId" ];
+    profile = "full";
+    shape = "number";
+    required = false;
+    pending = true;
+    why = "a canonical route states the table it installs into -- the fact the renderer must never elect";
+  }
+  {
+    path = [ "**" "canonicalSites" ];
+    profile = "full";
+    shape = "object";
+    required = false;
+    pending = true;
+    why = "the site collection the structural view is built from (canonicalSites.byEnterprise); the view carries it today only when the producer publishes it";
+  }
+  {
+    path = [ "**" "canonicalInterfaces" ];
+    profile = "full";
+    shape = "array";
+    required = false;
+    pending = true;
+    why = "the interface collection; the renderer maps interfaces, and a bundle without it is why renderer-openconfig cannot be produced (its README records exactly that)";
+  }
+
   # ------------------------------------------------------------- lane and table
   {
     path = [ "**" "effectiveRuntimeRealization" "interfaces" "*" "backingRef" "lane" "tableId" ];
@@ -131,6 +177,7 @@
     shape = "object";
     required = false;
     verified = "tests/FS-310-HDS-040-SDS-010-SMS-101-renderer-neutral-plan.sh (G1: survives realize + view; runtimeAddressSets)";
+    pending = true;
     why = "THE FIREWALL RULE SET (input/forward/output/nat + runtimeAddressSets). While this resolves nowhere the renderer must build rules (firewall/policy/**, nuked); a rule with a runtime-learned address names an nft set here rather than losing static config. Flip to required = true with the CPM producer.";
   }
 
@@ -140,6 +187,7 @@
     profile = "full";
     shape = "array";
     required = false;
+    pending = true;
     verified = "tests/FS-310-HDS-040-SDS-010-SMS-101-renderer-neutral-plan.sh (G1: survives realize + view)";
     why = "THE POLICY PLAN: the ordered ip-rule set per target, published by CPM and projected unchanged. While this resolves nowhere the renderer has to construct rules (rule-source-scope/aggregate/dynamic-rules), which is the renderer deciding policy. `required = false` until the producer lands; flip it to true in the same change that deletes the renderer-side construction.";
   }
