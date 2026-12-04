@@ -172,6 +172,13 @@ let
   # See src/structural-view.nix for why it lives here and not in a renderer.
   structuralViewFor = import ./structural-view.nix;
 
+  # THE DECLARED CANONICAL-INPUT READS (FS-172-HDS-020-SDS-010-SMS-010).
+  # `lib/boundary/cpm-input.nix` is the one production reader of the scoped CPM
+  # output; its fields are exactly the pointers declared in
+  # `boundary/consumed-paths.nix`. A fact read through a different name here
+  # would be an undeclared read, and the audit would (correctly) not see it.
+  cpmInput = import ../lib/boundary/cpm-input.nix { };
+
   canonicalFor =
     cpm:
     let
@@ -247,6 +254,20 @@ let
       # (adding the names to the closed set) is a separate change to
       # network-realization-schema; until it lands the model refuses to produce a
       # silently incomplete bundle, which is the correct outcome.
+      #
+      # The projected values come from the declared reads, not from the carrier
+      # above: a collection the schema names but the declaration omits would be
+      # dropped by this projection, so that mismatch fails closed here too.
+      projected = cpmInput.project carrier;
+      undeclaredSchemaCollections = builtins.filter (
+        name: !(projected ? ${name})
+      ) schema.schema.bundle.canonicalCollections;
+      _declared =
+        if undeclaredSchemaCollections == [ ] then
+          true
+        else
+          fail "NR_CANONICAL_COLLECTION_DROPPED" "/canonical/${builtins.head undeclaredSchemaCollections}"
+            "FS-310-HDS-040-SDS-010-SMS-100: network-realization-schema/schema/default.nix -> bundle.canonicalCollections names '${builtins.head undeclaredSchemaCollections}', but boundary/consumed-paths.nix does not declare it, so the projection would drop it. Declare the pointer in boundary/consumed-paths.nix and read it in lib/boundary/cpm-input.nix: ${builtins.concatStringsSep ", " undeclaredSchemaCollections}";
       publishedCanonical = builtins.filter (
         name:
         hasPrefix "canonical" name
@@ -262,14 +283,18 @@ let
           fail "NR_CANONICAL_COLLECTION_DROPPED" "/canonical/${builtins.head unlistedCollections}"
             "FS-310-HDS-040-SDS-010-SMS-100: the producer publishes '${builtins.head unlistedCollections}', but network-realization-schema/schema/default.nix -> bundle.canonicalCollections does not list it, so this projection would drop it and hand every renderer a bundle that validates and is missing published facts. Add it to that list (and remove the names the producer no longer publishes) in the schema, or stop publishing it in the producer: ${builtins.concatStringsSep ", " unlistedCollections}";
       present = builtins.filter (
-        name: builtins.isList (carrier.${name} or null) || builtins.isAttrs (carrier.${name} or null)
-      ) schema.schema.bundle.canonicalCollections;
+        name:
+        let
+          value = projected.${name};
+        in
+        builtins.isList value || builtins.isAttrs value
+      ) (builtins.filter (name: projected ? ${name}) schema.schema.bundle.canonicalCollections);
     in
-    builtins.deepSeq [ _ambiguous _complete ] (
+    builtins.deepSeq [ _ambiguous _complete _declared ] (
       builtins.listToAttrs (
         map (name: {
           inherit name;
-          value = carrier.${name};
+          value = projected.${name};
         }) present
       )
     );
@@ -566,6 +591,13 @@ let
     }:
     let
       cpm = cpmFrom input;
+      # The declared network-content read (FS-161 / FS-167). `network.data` is
+      # the scoped CPM output; its `data` root is the modeled network content
+      # upstream coverage accounts over, and it comes from the audited boundary
+      # reader rather than from an unnamed pass-through. When the artifact does
+      # not carry the root, the model is carried unchanged and the later coverage
+      # predicate is the one that reports it.
+      declaredData = (cpmInput.project cpm).data;
       resolvedProtectedReferences = protectedReferencesFor {
         inherit cpm;
         declared = protectedReferences;
@@ -581,7 +613,9 @@ let
           identity = sourceIdentity;
           digest = sourceDigest;
         };
-        network.data = cpm;
+        network.data = cpm // (
+          if declaredData == null then { } else { data = declaredData; }
+        );
         canonical = dropUnaccountedCanonical cpm (canonicalFor cpm);
         provenance = {
           producer = "network-realization-model";
