@@ -130,6 +130,7 @@
     profile = "full";
     shape = "object";
     required = false;
+    verified = "tests/FS-310-HDS-040-SDS-010-SMS-101-renderer-neutral-plan.sh (G1: survives realize + view; runtimeAddressSets)";
     why = "THE FIREWALL RULE SET (input/forward/output/nat + runtimeAddressSets). While this resolves nowhere the renderer must build rules (firewall/policy/**, nuked); a rule with a runtime-learned address names an nft set here rather than losing static config. Flip to required = true with the CPM producer.";
   }
 
@@ -139,6 +140,7 @@
     profile = "full";
     shape = "array";
     required = false;
+    verified = "tests/FS-310-HDS-040-SDS-010-SMS-101-renderer-neutral-plan.sh (G1: survives realize + view)";
     why = "THE POLICY PLAN: the ordered ip-rule set per target, published by CPM and projected unchanged. While this resolves nowhere the renderer has to construct rules (rule-source-scope/aggregate/dynamic-rules), which is the renderer deciding policy. `required = false` until the producer lands; flip it to true in the same change that deletes the renderer-side construction.";
   }
 
