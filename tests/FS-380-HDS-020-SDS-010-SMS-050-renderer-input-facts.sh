@@ -121,10 +121,23 @@ bad_nic="$(jq -r '
    | ($host.value.nics // [])[]
    | select((.vhost // false) == true)
    | select(((.hostAdapter // null) | type) != "string"
-            or ((.containerAdapter // null) | type) != "string"
             or ((.model // null) | type) != "string")
-   | "\($host.key)/\(.nicId // "?"): hostAdapter=\(.hostAdapter // "-") containerAdapter=\(.containerAdapter // "-") model=\(.model // "-")"] | join(" | ")' "${bundle}")"
-[[ -z "${bad_nic}" ]] || fail "F6: vhost NIC(s) without hostAdapter/containerAdapter/model (a renderer would have to compose or default them): ${bad_nic}"
-pass "F6: every vhost NIC states hostAdapter, containerAdapter and model"
+   | "\($host.key)/\(.nicId // "?"): hostAdapter=\(.hostAdapter // "-") model=\(.model // "-")"] | join(" | ")' "${bundle}")"
+[[ -z "${bad_nic}" ]] || fail "F6: vhost NIC(s) without hostAdapter/model (a renderer would have to compose or default them): ${bad_nic}"
+pass "F6: every vhost NIC states hostAdapter and model"
 
 pass "renderer-input-facts: the bundle carries every fact the renderer maps"
+
+
+# F7: THE RENDERER-INPUT CONTRACT, CHECKED BOTH WAYS.
+#
+# `lib/renderer-input-contract.nix` names the facts the NixOS renderer requires
+# (and the optional ones it may use). Both directions matter:
+#   * a REQUIRED fact that resolves nowhere means the renderer has nothing to map;
+#   * a contract entry that resolves nowhere at all is dead weight -- bullshit in
+#     the contract -- and fails the same way, so the contract cannot rot into a
+#     wish list.
+contract="$(nix eval --json --no-write-lock-file --impure --file "${repo_root}/lib/renderer-input-contract.nix")"
+contract_out="$(jq -r --argjson contract "${contract}" -f "${repo_root}/tests/lib/renderer-input-contract.jq" "${bundle}")"
+[[ -z "${contract_out}" ]] || fail "F7: renderer-input contract violations: ${contract_out}"
+pass "F7: every renderer-input contract entry resolves against the bundle (required ones present)"

@@ -784,11 +784,16 @@ let
           in
           map (nic: { inherit host nic; }) (builtins.filter (nic: builtins.isAttrs nic && (nic.vhost or false) == true) nics)
         ) (builtins.attrNames vmTargets);
+      # `hostAdapter` is the host device (a fact for QEMU and for a NixOS host
+      # alike); `model` is the device the binding asks for. `containerAdapter` is
+      # NOT required: it was the QEMU netdev id, a local handle inside one argv,
+      # and requiring it would make a QEMU-only concept a realization fact -- the
+      # NixOS renderer (physical interfaces, VRFs) has no such thing. The QEMU
+      # renderer derives its own `id=` token from the NIC it is rendering.
       adapterFactMissing =
         builtins.filter (
           entry:
           !(builtins.isString (entry.nic.hostAdapter or null))
-          || !(builtins.isString (entry.nic.containerAdapter or null))
           || !(builtins.isString (entry.nic.model or null))
         ) vhostNics;
       _adapters =
@@ -800,7 +805,7 @@ let
           in
           fail "NR_PLATFORM_BINDING_FACT_MISSING"
             "/categories/deployment/vmTargets/${first.host}/nics/${toString (first.nic.nicId or "?")}"
-            "a vhost NIC must state hostAdapter, containerAdapter and model; the renderer may not compose or default them";
+            "a vhost NIC must state hostAdapter and model; the renderer may not compose or default them";
     in
     builtins.deepSeq
       [ bundleValidation bindingValidation _bundle _target _scope _references _protected _adapters ]
