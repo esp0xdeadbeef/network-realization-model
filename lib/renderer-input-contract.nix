@@ -1,0 +1,176 @@
+# THE FACTS THE NIXOS RENDERER REQUIRES, AS DATA.
+#
+# TWO INPUT PROFILES, ONE CONTRACT. A renderer that can only digest the full
+# enterprise model is not a renderer, and a renderer that can only do `wan -> lan`
+# is not this one. Both must be renderable from the SAME closed contract:
+#
+#   profile = "minimal"  a plain router: `wan -> lan`, masquerade out of `wan`,
+#                        DHCP/DNS served on `lan`. Every entry here must resolve
+#                        for any realizable bundle; these are the facts without
+#                        which no unit at all can be emitted.
+#   profile = "full"     the enterprise CPM projected through
+#                        network-realization-model: selectors, lanes, policy
+#                        tables, per-family tables, source-prefixed rules. An
+#                        entry here is required only when the bundle actually
+#                        carries policy scope (see `hasPolicyScope` in the jq
+#                        check); a minimal bundle is not asked for them.
+#   scope = "binding"    supplied by the validated platform binding (VM NICs and
+#                        their adapters), never by the canonical bundle.
+#   scope = "variant"    alternative spellings of one fact (prefix | sourceFile).
+#
+# A `wan -> lan` bundle is therefore legal with NO lane, NO policy table and NO
+# policyRoutingSourcePrefixes; what it may never do is make the renderer invent a
+# device name, a table, an on-link bit, a family or a source scope. Those are the
+# entries below, and the jq check fails a contract entry that resolves nowhere in
+# the full profile (dead weight) as well as a required one that is absent.
+#
+[
+  # ---------------------------------------------------------------- target shape
+  {
+    path = [ "**" "effectiveRuntimeRealization" "interfaces" ];
+    profile = "minimal";
+    shape = "object";
+    required = true;
+    why = "the interfaces a target realizes; every route/rule the renderer emits is keyed by one";
+  }
+  {
+    path = [ "**" "effectiveRuntimeRealization" "interfaces" "*" "runtimeIfName" ];
+    profile = "minimal";
+    shape = "string";
+    required = true;
+    why = "the device name the model assigns; the renderer never derives it from the map key";
+  }
+  {
+    path = [ "**" "effectiveRuntimeRealization" "interfaces" "*" "interfaceClass" ];
+    profile = "minimal";
+    shape = "object";
+    required = true;
+    why = "edgeFacing/fabricFacing/coreFacing/exitFacing/uplinkLane; the renderer branches on these classes, never on names";
+  }
+  {
+    path = [ "**" "policyRoutingSources" ];
+    profile = "full";
+    shape = "object";
+    required = false;
+    why = "which interfaces feed a policy table (FS-310-HDS-020-SDS-010-SMS-060)";
+  }
+  {
+    path = [ "**" "networkBehavior" ];
+    profile = "full";
+    shape = "object";
+    required = false;
+    why = "isSelector/isUpstreamSelector/isPolicy/isAccessGateway -- the role facts";
+  }
+  {
+    path = [ "**" "policyRoutingSourcePrefixes" ];
+    profile = "full";
+    shape = "object";
+    required = false;
+    why = "the source prefixes an ingress selects (FS-380-HDS-020-SDS-010-SMS-050); absent, the renderer has no `From` to map";
+  }
+  {
+    path = [ "**" "policyRoutingSourcePrefixes" "*" "*" "family" ];
+    profile = "full";
+    shape = "number";
+    required = false;
+    why = "the family is a fact; a consumer must not read it out of the address text";
+  }
+  {
+    path = [ "**" "policyRoutingSourcePrefixes" "*" "*" "prefix" ];
+    profile = "full";
+    shape = "string";
+    required = false;
+    scope = "variant";
+    why = "one of prefix/sourceFile is present per entry (a runtime-sourced prefix has no address yet)";
+  }
+  {
+    path = [ "**" "policyRoutingSourcePrefixes" "*" "*" "sourceFile" ];
+    profile = "full";
+    shape = "string";
+    required = false;
+    scope = "variant";
+    why = "the other spelling: the prefix does not exist until the provider writes the file";
+  }
+
+  # ------------------------------------------------------------- lane and table
+  {
+    path = [ "**" "effectiveRuntimeRealization" "interfaces" "*" "backingRef" "lane" "tableId" ];
+    profile = "full";
+    shape = "number";
+    required = false;
+    scope = "optional";
+    why = "the policy table a lane publishes; a lane with policyRouting=none publishes none";
+  }
+  {
+    path = [ "**" "effectiveRuntimeRealization" "interfaces" "*" "policyRoutingAllocation" "tableId" ];
+    profile = "full";
+    shape = "number";
+    required = false;
+    why = "the table the rendered rule selects; it must equal the lane's published table";
+  }
+  {
+    path = [ "**" "effectiveRuntimeRealization" "interfaces" "*" "routes" "*" "*" "dst" ];
+    profile = "minimal";
+    shape = "string";
+    required = true;
+    why = "the destination of a modelled route";
+  }
+  {
+    path = [ "**" "effectiveRuntimeRealization" "interfaces" "*" "routes" "*" "*" "family" ];
+    profile = "minimal";
+    shape = "number";
+    required = false;
+    scope = "optional";
+    why = "route family when the producer states it; the renderer must not fall back to `hasInfix \":\"`";
+  }
+
+  # ------------------------------------------------ the policy plan (full profile)
+  {
+    path = [ "**" "canonicalPolicyRules" ];
+    profile = "full";
+    shape = "array";
+    required = false;
+    why = "THE POLICY PLAN: the ordered ip-rule set per target, published by CPM and projected unchanged. While this resolves nowhere the renderer has to construct rules (rule-source-scope/aggregate/dynamic-rules), which is the renderer deciding policy. `required = false` until the producer lands; flip it to true in the same change that deletes the renderer-side construction.";
+  }
+
+  # --------------------------------------- policy routing on a real host (VRFs)
+  {
+    path = [ "**" "effectiveRuntimeRealization" "interfaces" "*" "backingRef" "lane" "policyRoutingFamilyTable" ];
+    profile = "full";
+    shape = "object";
+    required = false;
+    scope = "optional";
+    why = "the per-family table a lane selects; the NixOS renderer places the interface in that table/VRF and must not invent one";
+  }
+
+  # ------------------------------------------------------- platform binding (NICs)
+  {
+    path = [ "**" "categories" "deployment" "vmTargets" "*" "nics" ];
+    shape = "array";
+    required = false;
+    scope = "binding";
+    why = "the explicit guest-NIC set (FS-982-HDS-010-SDS-010-SMS-130); absent for container-hosted targets";
+  }
+  {
+    path = [ "**" "categories" "deployment" "vmTargets" "*" "nics" "*" "hostAdapter" ];
+    shape = "string";
+    required = false;
+    scope = "binding";
+    why = "the host tap name; required by the realization layer for a vhost NIC, never composed by the renderer";
+  }
+  # DELIBERATELY NOT A CONTRACT ENTRY: the QEMU netdev `id=`.
+  #
+  # It was one (`containerAdapter`), and that was wrong: the id has to be unique
+  # only inside one argument list, no host or model names it, and requiring it
+  # would make a QEMU-only concept part of a contract the NixOS renderer must also
+  # satisfy. A NixOS host that wants policy routing needs the *VRF / routing table*
+  # binding (`policyRoutingAllocation.tableId` and `backingRef.lane.tableId`, both
+  # above), not a container adapter. The QEMU renderer derives its own token.
+  {
+    path = [ "**" "categories" "deployment" "vmTargets" "*" "nics" "*" "model" ];
+    shape = "string";
+    required = false;
+    scope = "binding";
+    why = "the device model; the renderer must not default it to virtio-net-pci";
+  }
+]
