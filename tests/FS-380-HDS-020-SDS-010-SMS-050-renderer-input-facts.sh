@@ -111,4 +111,20 @@ mismatch="$(jq -r '
 [[ -z "${mismatch}" ]] || fail "F5: a lane publishes a table the interface allocation does not select (rule and route disagree): ${mismatch}"
 pass "F5: every published lane table is the table its interface allocation selects"
 
+# F6: a vhost NIC states its adapter names and device model. The renderer emits
+# `-netdev tap,id=<containerAdapter>,ifname=<hostAdapter>` and
+# `-device <model>,netdev=<containerAdapter>`; composing `tap-<nicId>` or
+# defaulting the model in the renderer is what this fact exists to stop.
+bad_nic="$(jq -r '
+  [.. | objects | select(has("vmTargets")) | .vmTargets
+   | to_entries[] as $host
+   | ($host.value.nics // [])[]
+   | select((.vhost // false) == true)
+   | select(((.hostAdapter // null) | type) != "string"
+            or ((.containerAdapter // null) | type) != "string"
+            or ((.model // null) | type) != "string")
+   | "\($host.key)/\(.nicId // "?"): hostAdapter=\(.hostAdapter // "-") containerAdapter=\(.containerAdapter // "-") model=\(.model // "-")"] | join(" | ")' "${bundle}")"
+[[ -z "${bad_nic}" ]] || fail "F6: vhost NIC(s) without hostAdapter/containerAdapter/model (a renderer would have to compose or default them): ${bad_nic}"
+pass "F6: every vhost NIC states hostAdapter, containerAdapter and model"
+
 pass "renderer-input-facts: the bundle carries every fact the renderer maps"

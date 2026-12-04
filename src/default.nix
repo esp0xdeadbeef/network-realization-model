@@ -761,9 +761,49 @@ let
         else
           fail "NR_PLATFORM_BINDING_REFERENCE_MISSING" (builtins.head undeclaredProtected)
             "protected reference is not declared by the canonical bundle";
+      # ADAPTER NAMES ARE FACTS THIS LAYER CARRIES, NOT NAMES A RENDERER COMPOSES.
+      #
+      # A vhost NIC is emitted as `-netdev tap,id=<containerAdapter>,ifname=<hostAdapter>`
+      # and `-device <model>,netdev=<containerAdapter>`. The host tap name and the
+      # QEMU netdev id are platform mechanics owned by the binding; the renderer
+      # used to invent them (`tap-<nicId>`, `vnic-<nicId>`) and to default the
+      # device model. The schema names `deployment.vmTargets` as a fact and leaves
+      # its sub-structure to the producer, so the *presence* of the adapter facts is
+      # checked here — the layer the renderer receives them from.
+      vmTargets =
+        let
+          deployment = if builtins.isAttrs (binding.categories.deployment or null) then binding.categories.deployment else { };
+        in
+        if builtins.isAttrs (deployment.vmTargets or null) then deployment.vmTargets else { };
+      vhostNics =
+        builtins.concatMap (
+          host:
+          let
+            target = vmTargets.${host};
+            nics = if builtins.isList (target.nics or null) then target.nics else [ ];
+          in
+          map (nic: { inherit host nic; }) (builtins.filter (nic: builtins.isAttrs nic && (nic.vhost or false) == true) nics)
+        ) (builtins.attrNames vmTargets);
+      adapterFactMissing =
+        builtins.filter (
+          entry:
+          !(builtins.isString (entry.nic.hostAdapter or null))
+          || !(builtins.isString (entry.nic.containerAdapter or null))
+          || !(builtins.isString (entry.nic.model or null))
+        ) vhostNics;
+      _adapters =
+        if adapterFactMissing == [ ] then
+          true
+        else
+          let
+            first = builtins.head adapterFactMissing;
+          in
+          fail "NR_PLATFORM_BINDING_FACT_MISSING"
+            "/categories/deployment/vmTargets/${first.host}/nics/${toString (first.nic.nicId or "?")}"
+            "a vhost NIC must state hostAdapter, containerAdapter and model; the renderer may not compose or default them";
     in
     builtins.deepSeq
-      [ bundleValidation bindingValidation _bundle _target _scope _references _protected ]
+      [ bundleValidation bindingValidation _bundle _target _scope _references _protected _adapters ]
       {
       valid = true;
       bundleIdentity = bundle.bundleIdentity;
