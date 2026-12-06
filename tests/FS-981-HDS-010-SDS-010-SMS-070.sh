@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GAMP-ID: RTM-GUARD-REAL-FS-981-HDS-010-SDS-010-SMS-070-TRACE-CHAIN-IDENTIFIER-DISCIPLINE-001
+# GAMP-ID: FS-981-HDS-010-SDS-010-SMS-070
 # GAMP-SCOPE: documentation hygiene; trace-chain IDs are full chains
 #
 # A TRACE-CHAIN ID IS A GREP TARGET, OR IT IS NOTHING.
@@ -51,6 +51,21 @@ else
 fi
 
 self_path="$(readlink -f "${BASH_SOURCE[0]}")"
+
+# SMS-070 is this test target's own contract, not only the files it scans. The
+# body below is exempt from the scan because it must contain the forbidden
+# forms; the target's own GAMP-ID and basename are not. The other network-*
+# copies of this guard already carry the full chain.
+self_gamp_id="$(sed -n 's/^# GAMP-ID: //p' "${self_path}" | head -n1)"
+self_basename="$(basename "${self_path}" .sh)"
+[[ "${self_gamp_id}" == "FS-981-HDS-010-SDS-010-SMS-070" ]] || {
+  echo "FAIL TRACE-ID-SELF: ${self_path##*/} declares GAMP-ID '${self_gamp_id}', not FS-981-HDS-010-SDS-010-SMS-070" >&2
+  exit 1
+}
+[[ "${self_basename}" == "FS-981-HDS-010-SDS-010-SMS-070" ]] || {
+  echo "FAIL TRACE-ID-SELF: basename is '${self_basename}.sh', not the complete trace-chain ID FS-981-HDS-010-SDS-010-SMS-070.sh" >&2
+  exit 1
+}
 
 echo "--- TRACE-ID-CHAINS: every cited ID is a full chain on one line ---"
 echo ""
