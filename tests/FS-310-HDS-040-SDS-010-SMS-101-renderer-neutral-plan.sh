@@ -35,7 +35,26 @@ if ! out="$(
     let
       repoRoot = builtins.getEnv "REPO_ROOT";
       flake = builtins.getFlake ("path:" + repoRoot);
-      model = flake.lib;
+      # FS-167-HDS-010-SDS-010-SMS-010: the schema closed set is reconciled
+      # with the producer, so it does not admit a collection CPM does not
+      # publish yet. This test owns the projection, not the closed set: build the
+      # model with a schema fixture that admits the two pending collections, and
+      # assert the projection carries them unchanged. The same fixture is what
+      # lets the test keep proving the planned shape while the producer half is
+      # still pending (FS-310-HDS-040-SDS-010-SMS-101).
+      pinned = flake.inputs.network-realization-schema.lib;
+      pendingCollections = [ "canonicalPolicyRules" "canonicalFirewallRules" ];
+      schema = pinned // {
+        schema = pinned.schema // {
+          bundle = pinned.schema.bundle // {
+            canonicalCollections = pinned.schema.bundle.canonicalCollections
+              ++ builtins.filter
+                (name: !(builtins.elem name pinned.schema.bundle.canonicalCollections))
+                pendingCollections;
+          };
+        };
+      };
+      model = import (repoRoot + "/src/default.nix") { inherit schema; };
       fixture = import (repoRoot + "/examples/cpm-result.nix");
 
       rule = {
