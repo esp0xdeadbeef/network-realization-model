@@ -227,11 +227,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796407992,
-        "narHash": "sha256-Gs1Mc/b56SjG/I0vzI6PVJaPYjKXeqmEMjWquBa+d3Y=",
+        "lastModified": 1796662614,
+        "narHash": "sha256-VBfk+QmHNtplGcTI37M7Mvr6USM/qUyYuQZNq/WIgxM=",
         "owner": "esp0xdeadbeef",
         "repo": "network-realization-schema",
-        "rev": "e83f14240d0feccdc42e3ce399288e840bf484eb",
+        "rev": "6fffc4c14d2252cde51be0ba4211e67be507d72e",
         "type": "github"
       },
       "original": {

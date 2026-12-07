@@ -44,15 +44,44 @@ if ! out="$(
       # still pending (FS-310-HDS-040-SDS-010-SMS-101).
       pinned = flake.inputs.network-realization-schema.lib;
       pendingCollections = [ "canonicalPolicyRules" "canonicalFirewallRules" ];
+      admittedCollections = pinned.schema.bundle.canonicalCollections
+        ++ builtins.filter
+          (name: !(builtins.elem name pinned.schema.bundle.canonicalCollections))
+          pendingCollections;
+      # THE PATCHED SET MUST REACH EVERY PLACE IT IS READ.
+      #
+      # This fixture publishes a collection the producer does not publish yet, so
+      # it has to say which set admits it. Patching `schema.schema.bundle` alone
+      # reached the projection in `src/default.nix` but not the validators, which
+      # closed over the schema file on disk:
+      #
+      #   error: NR_SCHEMA_SHAPE_INVALID: /canonical: unknown canonical collections
+      #          ["canonicalFirewallRules"]
+      #
+      # and `rendererView.collections` is what `structuralView` iterates, so an
+      # admitted collection the view does not name is never published to a
+      # renderer at all:
+      #
+      #   error: G1: the renderer view does not publish canonicalFirewallRules
+      #          (publishedCanonical: canonicalInterfaces,canonicalPolicyRules)
+      #
+      # One `admittedCollections` list now feeds all four, so the fixture cannot
+      # half-apply again. The seams carry no authority of their own: their exported
+      # defaults are still the schema set.
       schema = pinned // {
         schema = pinned.schema // {
           bundle = pinned.schema.bundle // {
-            canonicalCollections = pinned.schema.bundle.canonicalCollections
-              ++ builtins.filter
-                (name: !(builtins.elem name pinned.schema.bundle.canonicalCollections))
-                pendingCollections;
+            canonicalCollections = admittedCollections;
+            rendererView = pinned.schema.bundle.rendererView // {
+              collections = admittedCollections;
+            };
           };
         };
+        validateCanonical = pinned.validateCanonicalWithCollections admittedCollections;
+        validateBundle = bundle:
+          pinned.validateBundleWith { inherit bundle; canonicalCollections = admittedCollections; };
+        validateBundleWith =
+          args: pinned.validateBundleWith (args // { canonicalCollections = admittedCollections; });
       };
       model = import (repoRoot + "/src/default.nix") { inherit schema; };
       fixture = import (repoRoot + "/examples/cpm-result.nix");
