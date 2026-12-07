@@ -186,10 +186,61 @@
     path = [ "**" "canonicalPolicyRules" ];
     profile = "full";
     shape = "array";
-    required = false;
-    pending = true;
+    required = true;
     verified = "tests/FS-310-HDS-040-SDS-010-SMS-101-renderer-neutral-plan.sh (G1: survives realize + view)";
-    why = "THE POLICY PLAN: the ordered ip-rule set per target, published by CPM and projected unchanged. While this resolves nowhere the renderer has to construct rules (rule-source-scope/aggregate/dynamic-rules), which is the renderer deciding policy. `required = false` until the producer lands; flip it to true in the same change that deletes the renderer-side construction.";
+    why = "THE POLICY PLAN: the ordered ip-rule set per target, published by CPM (`src/cpm/canonical-policy-rules.nix`) and projected unchanged. A target that carries policy scope (an allocation table or a lane table) must receive one; the renderer maps it one-to-one into `[RoutingPolicyRule]` and fails closed with FS-310-HDS-040-SDS-010-SMS-101 rather than construct rules. `required = true` is the gate that stops the renderer-side construction coming back.";
+  }
+  {
+    path = [ "**" "canonicalPolicyRules" "*" "target" ];
+    profile = "full";
+    shape = "string";
+    required = true;
+    why = "a rule states the runtime target it belongs to, using the same identity `canonicalRoutes`/`canonicalRuntimeTargets` publish, so a renderer slices the plan by the key it already slices routes by";
+  }
+  {
+    path = [ "**" "canonicalPolicyRules" "*" "priority" ];
+    profile = "full";
+    shape = "number";
+    required = true;
+    why = "the rule's ordering, assigned by the model from the interface's policyRoutingAllocation; a renderer that picked one would be choosing policy precedence";
+  }
+  {
+    path = [ "**" "canonicalPolicyRules" "*" "table" ];
+    profile = "full";
+    shape = "number";
+    required = true;
+    why = "the table the rule selects (254 for the main-table suppress), never elected by the renderer";
+  }
+  {
+    path = [ "**" "canonicalPolicyRules" "*" "iif" ];
+    profile = "full";
+    shape = "string";
+    required = true;
+    why = "the rendered ingress interface the rule applies to -- the system name `[RoutingPolicyRule] IncomingInterface=` takes; the model publishes it so the renderer never maps a name to one";
+  }
+  {
+    path = [ "**" "canonicalPolicyRules" "*" "from" ];
+    profile = "full";
+    shape = "string";
+    required = false;
+    scope = "optional";
+    why = "the source scope the rule selects on, when the model published one; an unscoped table-select correctly states none";
+  }
+  {
+    path = [ "**" "canonicalPolicyRules" "*" "family" ];
+    profile = "full";
+    shape = "number";
+    required = false;
+    scope = "optional";
+    why = "the address family when the model stated one (4/6); absent means both, and the renderer must not read it out of the address text";
+  }
+  {
+    path = [ "**" "canonicalPolicyRules" "*" "suppressPrefixLength" ];
+    profile = "full";
+    shape = "number";
+    required = false;
+    scope = "optional";
+    why = "the main-table suppress (0): without it a main-table route is a bypass around the policy table the same ingress selects";
   }
 
   # --------------------------------------- policy routing on a real host (VRFs)
