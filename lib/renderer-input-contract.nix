@@ -174,11 +174,66 @@
   {
     path = [ "**" "canonicalFirewallRules" ];
     profile = "full";
-    shape = "object";
-    required = false;
+    shape = "array";
+    required = true;
     verified = "tests/FS-310-HDS-040-SDS-010-SMS-101-renderer-neutral-plan.sh (G1: survives realize + view; runtimeAddressSets)";
-    pending = true;
-    why = "THE FIREWALL RULE SET (input/forward/output/nat + runtimeAddressSets). While this resolves nowhere the renderer must build rules (firewall/policy/**, nuked); a rule with a runtime-learned address names an nft set here rather than losing static config. Flip to required = true with the CPM producer.";
+    why = "THE FIREWALL RULE SET, one entry per target that needs a firewall, published by CPM (`src/cpm/canonical-firewall-rules.nix`). The renderer maps the model pairs into nft text and fails the render with FS-310-HDS-010-SDS-010-SMS-110 rather than build policy. `required = true` is the gate that stops the renderer-side construction coming back.";
+  }
+  {
+    path = [ "**" "canonicalFirewallRules" "*" "target" ];
+    profile = "full";
+    shape = "string";
+    required = true;
+    why = "the entry states the runtime target it belongs to, using the identity canonicalRoutes/canonicalPolicyRules publish, so a renderer slices the rule set by the key it already slices routes by";
+  }
+  {
+    path = [ "**" "canonicalFirewallRules" "*" "forwardPairs" ];
+    profile = "full";
+    shape = "array";
+    required = true;
+    why = "the admitted traffic the target forwards: interface pair, action, matches, source scope, connection state -- the model words, not nft syntax";
+  }
+  {
+    path = [ "**" "canonicalFirewallRules" "*" "inputPairs" ];
+    profile = "full";
+    shape = "array";
+    required = true;
+    why = "the admitted traffic that terminates on the target (a client reaching its resolver); an input pair carries no egress interface, which is how the two chains are told apart";
+  }
+  {
+    path = [ "**" "canonicalFirewallRules" "*" "forwardPairs" "*" "iifname" ];
+    profile = "full";
+    shape = "string";
+    required = true;
+    why = "the rendered ingress interface the pair names; the renderer never maps a name to one";
+  }
+  {
+    path = [ "**" "canonicalFirewallRules" "*" "forwardPairs" "*" "action" ];
+    profile = "full";
+    shape = "string";
+    required = true;
+    why = "accept or drop, from the model relation verdict -- a renderer that chose it would be deciding policy";
+  }
+  {
+    path = [ "**" "canonicalFirewallRules" "*" "natInterfaces4" ];
+    profile = "full";
+    shape = "array";
+    required = true;
+    why = "the surfaces masquerade out of; empty is a statement (no NAT), not a missing fact";
+  }
+  {
+    path = [ "**" "canonicalFirewallRules" "*" "nat4SourcePrefixes" ];
+    profile = "full";
+    shape = "array";
+    required = true;
+    why = "the source scope the masquerade applies to, so a renderer never broadens it to every source";
+  }
+  {
+    path = [ "**" "canonicalFirewallRules" "*" "runtimeAddressSets" ];
+    profile = "full";
+    shape = "object";
+    required = true;
+    why = "a rule whose address is learned at runtime names an nft set here instead of carrying an address; explicitly empty when no modelled rule needs one";
   }
 
   # ------------------------------------------------ the policy plan (full profile)
