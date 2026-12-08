@@ -205,7 +205,7 @@
     profile = "full";
     shape = "string";
     required = true;
-    why = "the rendered ingress interface the pair names; the renderer never maps a name to one";
+    why = "the ingress interface the pair names, in the model's own name space (`runtimeIfName` / `renderedIfName`); the renderer resolves it through the interface aliases the bundle publishes and emits the name the target realized, because FS-320 lets the renderer derive a valid runtime name (`clients` -> `clie` on the neon container). A token that names no interface of the target is a fail-closed diagnostic, never an emitted rule";
   }
   {
     path = [ "**" "canonicalFirewallRules" "*" "forwardPairs" "*" "action" ];
@@ -271,7 +271,7 @@
     profile = "full";
     shape = "string";
     required = true;
-    why = "the rendered ingress interface the rule applies to -- the system name `[RoutingPolicyRule] IncomingInterface=` takes; the model publishes it so the renderer never maps a name to one";
+    why = "the ingress interface the rule applies to, in the model's own name space (`runtimeIfName` / `renderedIfName`, e.g. `clients`). It is not the kernel name: FS-320 lets the renderer derive a deterministic valid runtime name when the target cannot carry the desired one, so the renderer resolves this to the modelled interface and spells `[RoutingPolicyRule] IncomingInterface=` with the name it realized. A name that matches no interface of the target is a fail-closed diagnostic";
   }
   {
     path = [ "**" "canonicalPolicyRules" "*" "from" ];
