@@ -357,6 +357,35 @@ jobs:
                       commands.append(command)
               return commands
 
+          def unquoted(value):
+              # A QUOTED ARGUMENT IS NOT A FLAG. `path:...--no-write-lock-file`
+              # is a path, not the read-only spelling. Remove quoted text before
+              # looking for flags, so a string cannot donate the flag the
+              # command actually needs.
+              out = []
+              quote = None
+              escaped = False
+              for ch in value:
+                  if escaped:
+                      if quote is None:
+                          out.append(ch)
+                      escaped = False
+                      continue
+                  if quote is not None:
+                      if ch == '\\' and quote == '"':
+                          escaped = True
+                      elif ch == quote:
+                          quote = None
+                      continue
+                  if ch in "'\"":
+                      quote = ch
+                      continue
+                  if ch == '\\':
+                      escaped = True
+                      continue
+                  out.append(ch)
+              return ''.join(out)
+
           command_text = '\n'.join(simple_commands(command_text))
 
           # A COMMAND ALSO STARTS BEHIND AN ENVIRONMENT ASSIGNMENT OR A TIMEOUT.
@@ -366,13 +395,26 @@ jobs:
           # and env. Keep the list closed (these are command wrappers and leading
           # `NAME=value` assignments, not "nix anywhere in a string") so prose and
           # quoted diagnostics do not become false failures.
+          #
+          # THE COMMAND CAN ALSO BE THE BODY OF A SHELL CONSTRUCT OR AN INLINE
+          # YAML `run:`. `if ! nix eval --override-input ...`, `do nix flake
+          # update`, `( nix flake update )`, and `- run: nix flake update` are
+          # the same writes as the bare spelling. The control list is closed like
+          # the wrapper list: these are command-position prefixes, not a general
+          # shell parser.
           assignment = r"[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|[^\s]+)"
           prefix_item = (
               r"(?:(?:sudo|command|env|time|timeout|nice|nohup|setsid|stdbuf|flock)\b[^\n]*?\s+|"
               + assignment
               + r"\s+)"
           )
-          command_prefix = r"(?:" + prefix_item + r")*(?:[^\s/]*/)*"
+          yaml_prefix = r"(?:(?:-\s+)?(?:run|shell):[ \t]+)?"
+          control_prefix = r"(?:(?:if|elif|then|else|while|until|do|!|\{|\()[ \t]+)*"
+          command_prefix = (
+              yaml_prefix
+              + control_prefix
+              + r"(?:" + prefix_item + r")*(?:[^\s/]*/)*"
+          )
 
           for m in re.finditer(
               rf'^\s*{command_prefix}nix(?![\w-])[^\n]*?\bflake\s+(?:update|lock)\b([^\n]*)$',
@@ -410,7 +452,12 @@ jobs:
               re.M,
           ):
               line = m.group(0).strip()
-              if re.search(r'--no-write-lock-file', line):
+              visible = unquoted(line)
+              # A literal inside a quoted Nix expression is not the flag. Read
+              # the command the shell runs, not text merely present on the line.
+              if not re.search(r'(?<![\w-])--override-input(?:=|\s)', visible):
+                  continue
+              if re.search(r'(?<![\w-])--no-write-lock-file(?![\w-])', visible):
                   continue
               # --output-lock-file is the other read-only spelling, but only when
               # it points at scratch. The flag's presence alone is not enough:

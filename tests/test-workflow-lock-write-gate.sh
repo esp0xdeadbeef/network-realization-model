@@ -181,6 +181,35 @@ write_workflow '      - run: |
           nice -n 10 nix flake update'
 run_gate "nice-prefixed nix flake update" fail "writes the tracked lock"
 
+# A COMMAND CAN BE THE BODY OF A SHELL CONSTRUCT. `if !`, `do`, a subshell and
+# a brace group are command positions too; the gate must not stop looking when
+# the command is not the first word on the physical line.
+write_workflow '      - run: |
+          if ! nix flake update; then
+            exit 1
+          fi'
+run_gate "if-negated nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          for input in one; do nix flake lock; done'
+run_gate "loop-body nix flake lock" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          ( nix flake update )'
+run_gate "subshell nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          { nix flake update; }'
+run_gate "brace-group nix flake update" fail "writes the tracked lock"
+
+# AN INLINE YAML `run:` IS THE SAME COMMAND AS A BLOCK SCALAR. The step
+# syntax must not hide it from the gate.
+write_workflow '      - run: nix flake update'
+run_gate "inline run nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check'
+run_gate "inline run path override without the read-only flag" fail "path input override"
+
 write_workflow '      - run: |
           nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
 run_gate "scratch output lock" pass
@@ -229,8 +258,18 @@ write_workflow '      - run: |
 run_gate "timeout-prefixed path override without the read-only flag" fail "path input override"
 
 write_workflow '      - run: |
+          if ! nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check; then
+            exit 1
+          fi'
+run_gate "if-negated path override without the read-only flag" fail "path input override"
+
+write_workflow '      - run: |
           NIX_CONFIG=x timeout 60 nix eval --no-write-lock-file --override-input child "path:${RUNNER_TEMP}/child" .#check'
 run_gate "read-only path override behind assignment and timeout" pass
+
+write_workflow '      - run: |
+          if nix eval --no-write-lock-file --override-input child "path:${RUNNER_TEMP}/child" .#check; then :; fi'
+run_gate "read-only path override behind if" pass
 
 # A SHELL COMMAND CAN SPAN PHYSICAL LINES. The shell joins these with the
 # trailing backslash, so Nix receives one command with the override; the gate
@@ -278,6 +317,13 @@ run_gate "equals-spelling path override with the read-only flag" pass
 write_workflow '      - run: |
           nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check # add --no-write-lock-file'
 run_gate "path override with the read-only flag only in a comment" fail "path input override"
+
+# A QUOTED STRING IS NOT A FLAG EITHER. A path can contain the flag spelling;
+# Nix receives it as a path argument, not as an option, so the override is still
+# read-write and the gate must reject it.
+write_workflow '      - run: |
+          nix eval --override-input child "path:${RUNNER_TEMP}/--no-write-lock-file" .#check'
+run_gate "path override with the read-only spelling only inside a path" fail "path input override"
 
 # The other direction: a comment naming the tracked lock does not redirect the
 # scratch write, so the command must still pass.
@@ -342,4 +388,4 @@ write_workflow '      - run: |
           nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"; nix flake lock'
 run_gate "second flake lock does not inherit the first command scratch lock" fail "writes the tracked lock"
 
-echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides, cross-command flag donation, prefixed wrappers, and lock copies"
+echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides, cross-command flag donation, prefixed wrappers, shell/YAML command positions, quoted flag decoys, and lock copies"
