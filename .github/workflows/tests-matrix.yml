@@ -2621,6 +2621,18 @@ jobs:
         run: |
           set -euo pipefail
           workspace="$(dirname "$GITHUB_WORKSPACE")"
+          # THE SIBLING WARM BELOW NEEDS A SYSTEM VALUE. This step runs after the
+          # offline wrapper is installed, so `nix` here is `nix --offline
+          # --no-write-lock-file`; the expression that resolves a sibling's stdenv
+          # cannot use an unset shell variable. Without this, `set -u` killed the
+          # command substitution and every sibling warm was skipped silently:
+          #
+          #   line 168: system: unbound variable
+          #
+          # leaving the suite to rebuild that sibling's bootstrap toolchain with
+          # the network closed. Resolve it once, the same way the other warm steps
+          # do, before the loop.
+          system="$(nix eval --impure --raw --expr builtins.currentSystem)"
 
           # NO `nix flake lock` here.
           #
@@ -2787,10 +2799,11 @@ jobs:
             # repositories on one nixpkgs), and it must never fail the job: a sibling
             # that cannot be evaluated is the test's business, not the warm step's.
             #
-            # READ-ONLY, for the same reason as every other pre-wrapper path-flake
-            # evaluation: this runs before the offline wrapper is installed, so a
-            # sibling whose lock does not describe its flake can otherwise be rewritten
-            # here. The SIBLING-OFFLINE gate later owns a missing or foreign lock; this
+            # READ-ONLY, for the same reason as every other path-flake evaluation:
+            # a sibling whose lock does not describe its flake can otherwise be
+            # rewritten here. The command states --no-write-lock-file itself, so it
+            # stays read-only even if the wrapper is not on PATH, and the
+            # SIBLING-OFFLINE gate later owns a missing or foreign lock. This
             # command must not create or refresh one on the way there.
             if [[ -f "${workspace}/${name}/flake.nix" ]]; then
               sib_drv="$(cd "${workspace}/${name}" && timeout 120 nix eval --no-write-lock-file --raw --impure \
@@ -2806,6 +2819,11 @@ jobs:
                        echo "::warning::sibling ${name} stdenv could not be realised"
                      fi ;;
                 esac
+              else
+                # A silent skip is how the unbound `system` above survived: no
+                # stdenv was resolved, and the suite later paid for it with a
+                # closed store. Name the gap instead.
+                echo "::warning::sibling ${name} stdenv could not be evaluated; its suite may miss the cache"
               fi
             fi
             echo "::endgroup::"
