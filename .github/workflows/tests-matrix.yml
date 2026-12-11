@@ -266,8 +266,8 @@ jobs:
           # `sudo nix flake update`, `env NIX_CONFIG=... nix flake lock`, and an
           # absolute `/nix/.../bin/nix` spelling slipped past the gate even though
           # they write the same tracked lock. The optional prefix is deliberately
-          # small (sudo/command/env or a path), not a general shell parser: the
-          # gate stays static and fails closed on the command it can prove.
+          # closed, not a general shell parser: the gate stays static and fails
+          # closed on the command it can prove.
           output_lock_re = re.compile(
               r"--output-lock-file(?:=|\s+)(?:\"([^\"]+)\"|'([^']+)'|([^\s;]+))"
           )
@@ -359,8 +359,23 @@ jobs:
 
           command_text = '\n'.join(simple_commands(command_text))
 
+          # A COMMAND ALSO STARTS BEHIND AN ENVIRONMENT ASSIGNMENT OR A TIMEOUT.
+          # `NIX_CONFIG=... nix flake update`, `timeout 60 nix flake lock`, and
+          # `nice -n 10 nix flake update` run the same write as the bare spelling.
+          # They were invisible because the prefix list only named sudo, command
+          # and env. Keep the list closed (these are command wrappers and leading
+          # `NAME=value` assignments, not "nix anywhere in a string") so prose and
+          # quoted diagnostics do not become false failures.
+          assignment = r"[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|[^\s]+)"
+          prefix_item = (
+              r"(?:(?:sudo|command|env|time|timeout|nice|nohup|setsid|stdbuf|flock)\b[^\n]*?\s+|"
+              + assignment
+              + r"\s+)"
+          )
+          command_prefix = r"(?:" + prefix_item + r")*(?:[^\s/]*/)*"
+
           for m in re.finditer(
-              r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*nix\b[^\n]*?\bflake\s+(?:update|lock)\b([^\n]*)$',
+              rf'^\s*{command_prefix}nix(?![\w-])[^\n]*?\bflake\s+(?:update|lock)\b([^\n]*)$',
               command_text,
               re.M,
           ):
@@ -390,7 +405,7 @@ jobs:
           # the same invariant the offline wrapper enforces at run time; the
           # post-run assertion still catches anything this static pass cannot see.
           for m in re.finditer(
-              r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*nix\b[^\n]*--override-input[^\n]*$',
+              rf'^\s*{command_prefix}nix(?![\w-])[^\n]*--override-input[^\n]*$',
               command_text,
               re.M,
           ):
@@ -414,10 +429,11 @@ jobs:
                           f"flake.lock; write it outside the checkout"
                       )
           # `cp` IS NOT ALWAYS AT COLUMN ZERO EITHER. `sudo cp`, `env ... cp`,
-          # `command ... cp`, and an absolute path reach the same binary and write
-          # the same destination, so the wrapper prefix is part of the command.
+          # `command ... cp`, an assignment prefix, and an absolute path reach the
+          # same binary and write the same destination, so the wrapper prefix is
+          # part of the command.
           for m in re.finditer(
-              r'^\s*(?:(?:sudo|command|env)\b[^\n]*?\s+)?(?:[^\s/]*/)*cp\s+[^\n#]*flake\.lock[^\n#]*$',
+              rf'^\s*{command_prefix}cp(?![\w-])\s+[^\n#]*flake\.lock[^\n#]*$',
               command_text,
               re.M,
           ):

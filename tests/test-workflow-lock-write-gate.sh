@@ -165,9 +165,29 @@ write_workflow '      - run: |
           /nix/var/nix/profiles/default/bin/nix flake update'
 run_gate "absolute-path nix flake update" fail "writes the tracked lock"
 
+# An environment assignment or a wrapper is still the command. These are not
+# exotic: the workflow itself uses `timeout ... nix ...` in several steps, and a
+# leading `NIX_CONFIG=...` is the ordinary way to set a flake option for one
+# invocation. The gate must see the nix command behind either prefix.
+write_workflow '      - run: |
+          NIX_CONFIG="experimental-features = nix-command flakes" nix flake update'
+run_gate "assignment-prefixed nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          timeout 60 nix flake lock'
+run_gate "timeout-prefixed nix flake lock" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          nice -n 10 nix flake update'
+run_gate "nice-prefixed nix flake update" fail "writes the tracked lock"
+
 write_workflow '      - run: |
           nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
 run_gate "scratch output lock" pass
+
+write_workflow '      - run: |
+          timeout 60 nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
+run_gate "scratch output lock behind timeout" pass
 
 write_workflow '      - run: |
           nix flake lock --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
@@ -199,6 +219,18 @@ run_gate "path override without the read-only flag" fail "path input override"
 write_workflow '      - run: |
           nix build --override-input=child "path:${RUNNER_TEMP}/child" .#check'
 run_gate "equals-spelling path override without the read-only flag" fail "path input override"
+
+write_workflow '      - run: |
+          NIX_CONFIG=x nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check'
+run_gate "assignment-prefixed path override without the read-only flag" fail "path input override"
+
+write_workflow '      - run: |
+          timeout 60 nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check'
+run_gate "timeout-prefixed path override without the read-only flag" fail "path input override"
+
+write_workflow '      - run: |
+          NIX_CONFIG=x timeout 60 nix eval --no-write-lock-file --override-input child "path:${RUNNER_TEMP}/child" .#check'
+run_gate "read-only path override behind assignment and timeout" pass
 
 # A SHELL COMMAND CAN SPAN PHYSICAL LINES. The shell joins these with the
 # trailing backslash, so Nix receives one command with the override; the gate
@@ -281,6 +313,10 @@ write_workflow '      - run: |
           command /usr/bin/cp flake.lock ../network-sibling/flake.lock'
 run_gate "command-and-absolute-path lock copy into a sibling" fail "copying a lock"
 
+write_workflow '      - run: |
+          timeout 60 cp flake.lock ../network-sibling/flake.lock'
+run_gate "timeout-prefixed lock copy into a sibling" fail "copying a lock"
+
 # A FLAG ON A NEIGHBOURING COMMAND IS NOT A FLAG ON THIS ONE. The gate scanned
 # the whole logical line, so `;` or `&&` let a second command donate the
 # read-only spelling (or a scratch output-lock target) to an override command
@@ -306,4 +342,4 @@ write_workflow '      - run: |
           nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"; nix flake lock'
 run_gate "second flake lock does not inherit the first command scratch lock" fail "writes the tracked lock"
 
-echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides, cross-command flag donation, and lock copies"
+echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides, cross-command flag donation, prefixed wrappers, and lock copies"
