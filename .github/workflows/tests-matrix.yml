@@ -652,6 +652,42 @@ jobs:
                           f"{line}: --output-lock-file points at the tracked "
                           f"flake.lock; write it outside the checkout"
                       )
+          # A FLAKE SUBCOMMAND OTHER THAN update/lock CAN RESOLVE THE LOCK TOO.
+          # The failed run's committed-pins gate was `nix flake check --no-build`,
+          # without `--no-write-lock-file`. A complete lock makes that command read
+          # the file, but an incomplete or path-overridden one makes Nix WRITE it,
+          # and nothing in the static gate noticed because it only looked at
+          # update/lock, path flakes and overrides. The invariant is about every
+          # evaluation that can write the tracked lock, so require the same
+          # read-only spelling for every other flake subcommand. update/lock are
+          # excluded here because they reject the flag and are checked above with
+          # their scratch `--output-lock-file`.
+          for m in re.finditer(
+              rf'^\s*{command_prefix}nix(?![\w-])[^\n]*?\bflake\s+([A-Za-z][A-Za-z0-9-]*)\b([^\n]*)$',
+              command_text,
+              re.M,
+          ):
+              line = m.group(0).strip()
+              subcommand = m.group(1)
+              rest = m.group(2)
+              if subcommand in ("update", "lock"):
+                  continue
+              visible = unquoted(line)
+              if re.search(r'(?<![\w-])--no-write-lock-file(?![\w-])', visible):
+                  continue
+              outputs = output_lock_targets(rest)
+              if not outputs:
+                  failures.append(
+                      f"{line}: flake {subcommand} can refresh flake.lock; "
+                      f"add --no-write-lock-file (or a scratch --output-lock-file)"
+                  )
+                  continue
+              for target in outputs:
+                  if is_tracked_lock(target):
+                      failures.append(
+                          f"{line}: --output-lock-file points at the tracked "
+                          f"flake.lock; write it outside the checkout"
+                      )
           # A PATH FLAKE IS A PATH INPUT TOO. `nix build "path:${PWD}#check"` and
           # `builtins.getFlake "path:..."` evaluate a path flake exactly like an
           # override, and can resolve from the warm cache and refresh the lock

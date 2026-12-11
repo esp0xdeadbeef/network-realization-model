@@ -322,6 +322,39 @@ write_workflow '      - run: |
           nix flake lock --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
 run_gate "scratch output lock on flake lock" pass
 
+# `nix flake check` IS THE COMMITTED-PINS GATE, NOT A READ-ONLY COMMAND BY
+# DEFAULT. The failed run ran `nix flake check --no-build`; a lock that does
+# not describe the evaluation, or a path input, makes Nix write it. The static
+# gate must require the read-only spelling here too, not only on update/lock,
+# path flakes and overrides.
+write_workflow '      - run: |
+          nix flake check'
+run_gate "bare nix flake check" fail "flake check can refresh"
+
+write_workflow '      - run: |
+          timeout 60 nix flake check --no-build'
+run_gate "prefixed nix flake check" fail "flake check can refresh"
+
+write_workflow '      - run: |
+          nix flake check --no-write-lock-file'
+run_gate "read-only nix flake check" pass
+
+write_workflow '      - run: |
+          nix flake archive --json .'
+run_gate "bare nix flake archive" fail "flake archive can refresh"
+
+write_workflow '      - run: |
+          nix flake archive --json --no-write-lock-file .'
+run_gate "read-only nix flake archive" pass
+
+write_workflow '      - run: |
+          nix flake check --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
+run_gate "nix flake check with a scratch output lock" pass
+
+write_workflow '      - run: |
+          nix flake check --output-lock-file flake.lock'
+run_gate "nix flake check with a tracked output lock" fail "points at the tracked"
+
 # `nix flake update/lock` rejects --no-write-lock-file, so it is not an
 # equivalent read-only spelling for those subcommands.
 write_workflow '      - run: |
@@ -513,4 +546,19 @@ write_workflow '      - run: |
           nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"; nix flake lock'
 run_gate "second flake lock does not inherit the first command scratch lock" fail "writes the tracked lock"
 
-echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides and path flakes, cross-command flag donation, prefixed and substituted wrappers, nested shell -c bodies, shell/YAML command positions, quoted flag decoys, and lock copies"
+# THE REAL WORKFLOW MUST SATISFY THE GATE IT SHIPS. The synthetic cases above
+# prove the gate's decisions; this run proves the extracted gate accepts the
+# commands the repository actually uses, so a false positive cannot be shipped
+# as a green regression test.
+if ! ( cd "${repo_root}" && python3 "${gate}" ) >"${tmp_dir}/real-workflow-output" 2>&1; then
+  echo "FAIL workflow-lock-gate real workflow: the shipped workflow fails its own gate" >&2
+  sed 's/^/  /' "${tmp_dir}/real-workflow-output" >&2
+  exit 1
+fi
+grep -q '^PASS FLAKE-GATE' "${tmp_dir}/real-workflow-output" || {
+  echo "FAIL workflow-lock-gate real workflow: no PASS FLAKE-GATE line" >&2
+  sed 's/^/  /' "${tmp_dir}/real-workflow-output" >&2
+  exit 1
+}
+
+echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides and path flakes, flake subcommands without a read-only lock, cross-command flag donation, prefixed and substituted wrappers, nested shell -c bodies, shell/YAML command positions, quoted flag decoys, and lock copies"
