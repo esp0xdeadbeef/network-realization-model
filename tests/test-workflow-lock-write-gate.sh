@@ -210,6 +210,62 @@ run_gate "inline run nix flake update" fail "writes the tracked lock"
 write_workflow '      - run: nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check'
 run_gate "inline run path override without the read-only flag" fail "path input override"
 
+# A SHELL BUILTIN IS A COMMAND WRAPPER TOO. `exec` replaces the shell with the
+# lock-writing command and `eval` runs its arguments as a command line, so both
+# reach the same binary as the bare spelling. They were invisible because the
+# wrapper list stopped at sudo/command/env/timeout.
+write_workflow '      - run: |
+          exec nix flake update'
+run_gate "exec-prefixed nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          eval nix flake lock'
+run_gate "eval-prefixed nix flake lock" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          exec nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check'
+run_gate "exec-prefixed path override without the read-only flag" fail "path input override"
+
+# A COMMAND SUBSTITUTION IS A COMMAND POSITION, NOT A QUOTED STRING. The gate
+# used to scan only the text before `$(`, so an assignment or an echo could hide
+# the same lock write or path override. Single quotes suppress substitution;
+# double quotes do not.
+write_workflow '      - run: |
+          result="$(nix flake update)"'
+run_gate "command-substitution nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          echo "$(nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check)"'
+run_gate "command-substitution path override without the read-only flag" fail "path input override"
+
+write_workflow '      - run: |
+          result=`nix flake lock`'
+run_gate "backtick-substitution nix flake lock" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          mapfile -t out < <(nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check)'
+run_gate "process-substitution path override without the read-only flag" fail "path input override"
+
+write_workflow '      - run: |
+          result="$(nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock")"'
+run_gate "scratch output lock inside command substitution" pass
+
+write_workflow '      - run: |
+          result="$(nix eval --no-write-lock-file --override-input child "path:${RUNNER_TEMP}/child" .#check)"'
+run_gate "read-only path override inside command substitution" pass
+
+write_workflow '      - run: |
+          system="$(nix eval --impure --raw --expr builtins.currentSystem)"'
+run_gate "non-flake command substitution" pass
+
+write_workflow '      - run: |
+          echo "nix flake update"'
+run_gate "quoted prose naming a lock write" pass
+
+write_workflow '      - run: |
+          echo '"'"'$(nix flake update)'"'"''
+run_gate "single-quoted substitution text" pass
+
 write_workflow '      - run: |
           nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
 run_gate "scratch output lock" pass
@@ -311,6 +367,31 @@ write_workflow '      - run: |
           nix run --no-write-lock-file --override-input=child "path:${RUNNER_TEMP}/child" .#check'
 run_gate "equals-spelling path override with the read-only flag" pass
 
+# A PATH FLAKE IS THE OTHER PATH INPUT. `nix build "path:..."` and
+# `builtins.getFlake "path:..."` evaluate a path flake exactly like an override,
+# and can refresh the lock beside that flake from the warm cache. FS-380's own
+# build had to state the flag before the workflow gate owned the rule; a future
+# path-flake evaluation must not have to remember it.
+write_workflow '      - run: |
+          nix build "path:${PWD}#check"'
+run_gate "path flake without the read-only flag" fail "path flake evaluation"
+
+write_workflow '      - run: |
+          nix eval --impure --expr '"'"'builtins.getFlake "path:${PWD}"'"'"''
+run_gate "builtins.getFlake path input without the read-only flag" fail "path flake evaluation"
+
+write_workflow '      - run: |
+          nix build --no-write-lock-file "path:${PWD}#check"'
+run_gate "path flake with the read-only flag" pass
+
+write_workflow '      - run: |
+          nix build "path:${PWD}#check" --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
+run_gate "path flake with a scratch output lock" pass
+
+write_workflow '      - run: |
+          nix build "path:${PWD}#check" --output-lock-file flake.lock'
+run_gate "path flake with a tracked output lock" fail "points at the tracked"
+
 # A COMMENT IS NOT A FLAG. A trailing `# ... --no-write-lock-file` documents the
 # rule but the command the shell runs does not carry it, so the lock can still
 # be refreshed from the warm cache.
@@ -388,4 +469,4 @@ write_workflow '      - run: |
           nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"; nix flake lock'
 run_gate "second flake lock does not inherit the first command scratch lock" fail "writes the tracked lock"
 
-echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides, cross-command flag donation, prefixed wrappers, shell/YAML command positions, quoted flag decoys, and lock copies"
+echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides and path flakes, cross-command flag donation, prefixed and substituted wrappers, shell/YAML command positions, quoted flag decoys, and lock copies"

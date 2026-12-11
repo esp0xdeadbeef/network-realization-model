@@ -386,13 +386,118 @@ jobs:
                   out.append(ch)
               return ''.join(out)
 
+          # A SUBSTITUTION IS A COMMAND POSITION TOO. `result="$(nix flake
+          # update)"` and `mapfile -t x < <(nix eval --override-input ...)`
+          # run the same write as the bare spelling. Neither the assignment nor
+          # the outer double quotes make the inner command safe, and the gate
+          # used to see only the text before `$(`, so it passed both. Extract
+          # the body of every command and process substitution and scan it as a
+          # separate command. Single quotes suppress substitution; double quotes
+          # do not. Nested substitutions are extracted recursively.
+          def substitution_bodies(value):
+              bodies = []
+
+              def balanced(text, start):
+                  depth = 1
+                  quote = None
+                  escaped = False
+                  i = start
+                  while i < len(text):
+                      ch = text[i]
+                      if escaped:
+                          escaped = False
+                      elif quote:
+                          if ch == '\\' and quote == '"':
+                              escaped = True
+                          elif ch == quote:
+                              quote = None
+                      elif ch in "'\"":
+                          quote = ch
+                      elif ch == '\\':
+                          escaped = True
+                      elif ch == '(':
+                          depth += 1
+                      elif ch == ')':
+                          depth -= 1
+                          if depth == 0:
+                              return text[start:i], i
+                      i += 1
+                  return None, None
+
+              def scan(text):
+                  i = 0
+                  quote = None
+                  escaped = False
+                  while i < len(text):
+                      ch = text[i]
+                      if escaped:
+                          escaped = False
+                          i += 1
+                          continue
+                      if quote == "'":
+                          if ch == "'":
+                              quote = None
+                          i += 1
+                          continue
+                      if quote == '"':
+                          if ch == '\\':
+                              escaped = True
+                              i += 1
+                              continue
+                          if ch == '"':
+                              quote = None
+                              i += 1
+                              continue
+                      else:
+                          if ch == '\\':
+                              escaped = True
+                              i += 1
+                              continue
+                          if ch in "'\"":
+                              quote = ch
+                              i += 1
+                              continue
+                      if ch == '`':
+                          j = i + 1
+                          inner_escaped = False
+                          while j < len(text):
+                              c = text[j]
+                              if inner_escaped:
+                                  inner_escaped = False
+                              elif c == '\\':
+                                  inner_escaped = True
+                              elif c == '`':
+                                  break
+                              j += 1
+                          if j < len(text):
+                              inner = text[i + 1:j]
+                              bodies.append(inner)
+                              scan(inner)
+                              i = j + 1
+                              continue
+                      elif (ch == '$' or ch in '<>') and i + 1 < len(text) and text[i + 1] == '(':
+                          inner, end = balanced(text, i + 2)
+                          if inner is not None:
+                              bodies.append(inner)
+                              scan(inner)
+                              i = end + 1
+                              continue
+                      i += 1
+
+              scan(value)
+              return bodies
+
+          substitutions = substitution_bodies(command_text)
+          if substitutions:
+              command_text += '\n' + '\n'.join(substitutions)
           command_text = '\n'.join(simple_commands(command_text))
 
           # A COMMAND ALSO STARTS BEHIND AN ENVIRONMENT ASSIGNMENT OR A TIMEOUT.
           # `NIX_CONFIG=... nix flake update`, `timeout 60 nix flake lock`, and
           # `nice -n 10 nix flake update` run the same write as the bare spelling.
           # They were invisible because the prefix list only named sudo, command
-          # and env. Keep the list closed (these are command wrappers and leading
+          # and env. `exec nix ...` and `eval nix ...` are command positions too.
+          # Keep the list closed (these are command wrappers and leading
           # `NAME=value` assignments, not "nix anywhere in a string") so prose and
           # quoted diagnostics do not become false failures.
           #
@@ -404,7 +509,7 @@ jobs:
           # shell parser.
           assignment = r"[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|[^\s]+)"
           prefix_item = (
-              r"(?:(?:sudo|command|env|time|timeout|nice|nohup|setsid|stdbuf|flock)\b[^\n]*?\s+|"
+              r"(?:(?:sudo|command|env|time|timeout|nice|nohup|setsid|stdbuf|flock|exec|eval|builtin)\b[^\n]*?\s+|"
               + assignment
               + r"\s+)"
           )
@@ -432,6 +537,42 @@ jobs:
                   failures.append(
                       f"{line}: flake update/lock writes the tracked lock; "
                       f"write a scratch lock with --output-lock-file"
+                  )
+                  continue
+              for target in outputs:
+                  if is_tracked_lock(target):
+                      failures.append(
+                          f"{line}: --output-lock-file points at the tracked "
+                          f"flake.lock; write it outside the checkout"
+                      )
+          # A PATH FLAKE IS A PATH INPUT TOO. `nix build "path:${PWD}#check"` and
+          # `builtins.getFlake "path:..."` evaluate a path flake exactly like an
+          # override, and can resolve from the warm cache and refresh the lock
+          # beside that flake. This is the case FS-380's own build had to state
+          # by hand before the harness owned it; check every path flake, not
+          # only the `--override-input` spelling.
+          for m in re.finditer(
+              rf'^\s*{command_prefix}nix(?![\w-])[^\n]*$',
+              command_text,
+              re.M,
+          ):
+              line = m.group(0).strip()
+              visible = unquoted(line)
+              if not re.search(r'(?:^|\s)["\']?path:|builtins\.getFlake[^\n]*path:', line):
+                  continue
+              # update/lock and override-input have their own checks above; do
+              # not report the same command twice.
+              if re.search(r'\bflake\s+(?:update|lock)\b', line):
+                  continue
+              if re.search(r'(?<![\w-])--override-input(?:=|\s)', visible):
+                  continue
+              if re.search(r'(?<![\w-])--no-write-lock-file(?![\w-])', visible):
+                  continue
+              outputs = output_lock_targets(line)
+              if not outputs:
+                  failures.append(
+                      f"{line}: path flake evaluation can refresh flake.lock; "
+                      f"add --no-write-lock-file (or a scratch --output-lock-file)"
                   )
                   continue
               for target in outputs:
