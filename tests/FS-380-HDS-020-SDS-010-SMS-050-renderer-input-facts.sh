@@ -45,7 +45,11 @@ pass() { echo "PASS $*"; }
 work="$(mktemp -d "${TMPDIR:-/var/tmp}/realization-input-facts.XXXXXX")"
 trap 'rm -rf "${work}"' EXIT
 
-bundle_store="$(nix build --no-link --print-out-paths "path:${repo_root}#real-bundle" 2>"${work}/build.err")" || {
+# `path:` IS A PATH INPUT OVERRIDE. It can resolve its inputs from the warm
+# cache and refresh flake.lock even with the network closed, so the evaluation is
+# read-only by flag. The CI wrapper enforces the same rule for every nix call;
+# stating it here means a developer's focused run cannot write the lock either.
+bundle_store="$(nix build --no-write-lock-file --no-link --print-out-paths "path:${repo_root}#real-bundle" 2>"${work}/build.err")" || {
   echo "FAIL renderer-input-facts: the real bundle could not be built" >&2
   cat "${work}/build.err" >&2
   exit 1
