@@ -521,6 +521,113 @@ jobs:
               + r"(?:" + prefix_item + r")*(?:[^\s/]*/)*"
           )
 
+          # A SHELL -c BODY IS A COMMAND, NOT A STRING. `bash -c 'nix flake
+          # update'`, `sh -c 'nix eval --override-input ...'`, and
+          # `eval 'nix flake lock'` run exactly the commands the checks below
+          # reject, but the command starts with the shell rather than with nix and
+          # the body sits inside quotes. The gate saw a shell invocation and no
+          # command. Extract the body of a shell `-c` (and a quoted `eval`) from
+          # a real command position, then scan it as its own simple command. The
+          # position check is what keeps `echo bash -c 'nix flake update'` prose
+          # from becoming a false failure; the quote mask keeps a quoted shell
+          # name from being mistaken for a command.
+          def nested_command_bodies(value):
+              bodies = []
+
+              def mask_quotes(text):
+                  # Same quote rules as unquoted(), but every removed character
+                  # becomes a space so a match's end offset still points at the
+                  # opening quote in the original text.
+                  out = []
+                  quote = None
+                  escaped = False
+                  for ch in text:
+                      if escaped:
+                          out.append(' ')
+                          escaped = False
+                          continue
+                      if quote is not None:
+                          if ch == '\\' and quote == '"':
+                              escaped = True
+                          elif ch == quote:
+                              quote = None
+                          out.append(' ')
+                          continue
+                      if ch in "'\"":
+                          quote = ch
+                          out.append(' ')
+                          continue
+                      if ch == '\\':
+                          escaped = True
+                          out.append(' ')
+                          continue
+                      out.append(ch)
+                  return ''.join(out)
+
+              def command_body(text, start, rest_if_unquoted=False):
+                  while start < len(text) and text[start] in ' \t':
+                      start += 1
+                  if start >= len(text):
+                      return None
+                  quote = text[start] if text[start] in "'\"" else None
+                  if quote is None:
+                      # `shell -c nix flake update` passes only `nix` as the
+                      # command string; the remaining words are positional
+                      # arguments. `eval` joins its arguments, so it takes all.
+                      if rest_if_unquoted:
+                          return text[start:]
+                      words = text[start:].split()
+                      return words[0] if words else None
+                  out = []
+                  i = start + 1
+                  while i < len(text):
+                      ch = text[i]
+                      if quote == '"' and ch == '\\' and i + 1 < len(text):
+                          out.append(text[i + 1])
+                          i += 2
+                          continue
+                      if ch == quote:
+                          return ''.join(out)
+                      out.append(ch)
+                      i += 1
+                  return None
+
+              for line in value.splitlines():
+                  masked = mask_quotes(line)
+                  patterns = (
+                      (rf'^\s*{command_prefix}(?:bash|sh|dash|zsh|ksh)\b[^\n]*?\s-c\s', False),
+                      (rf'^\s*{command_prefix}eval\s', True),
+                      (rf'^\s*{command_prefix}su\b[^\n]*?\s-c\s', False),
+                  )
+                  for pattern, rest_if_unquoted in patterns:
+                      match = re.match(pattern, masked)
+                      if not match:
+                          continue
+                      body = command_body(line, match.end(), rest_if_unquoted)
+                      if body:
+                          bodies.append(body)
+              return bodies
+
+          # THE BODY MAY CONTAIN ANOTHER SUBSTITUTION OR ANOTHER SHELL -c.
+          # Scan each extracted body as a command and keep going until no new
+          # body appears, so a nested spelling cannot hide behind one layer.
+          seen_commands = set(command_text.splitlines())
+          for _ in range(8):
+              new_bodies = []
+              for body in nested_command_bodies(command_text):
+                  if body not in seen_commands:
+                      seen_commands.add(body)
+                      new_bodies.append(body)
+              if not new_bodies:
+                  break
+              for body in new_bodies:
+                  command_text += '\n' + body
+                  for inner in substitution_bodies(body):
+                      if inner not in seen_commands:
+                          seen_commands.add(inner)
+                          command_text += '\n' + inner
+              command_text = '\n'.join(simple_commands(command_text))
+
           for m in re.finditer(
               rf'^\s*{command_prefix}nix(?![\w-])[^\n]*?\bflake\s+(?:update|lock)\b([^\n]*)$',
               command_text,

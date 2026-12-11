@@ -266,6 +266,50 @@ write_workflow '      - run: |
           echo '"'"'$(nix flake update)'"'"''
 run_gate "single-quoted substitution text" pass
 
+# A SHELL -c BODY IS A COMMAND, NOT A STRING. `bash -c`, `sh -c` and a quoted
+# `eval` all run the body as a command; a lock write or path override inside one
+# is the same invariant violation as the bare spelling. The command position is
+# checked so quoted prose that merely names a shell is still a non-command.
+write_workflow '      - run: |
+          bash -c '"'"'nix flake update'"'"''
+run_gate "bash -c nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          sh -c '"'"'nix flake lock'"'"''
+run_gate "sh -c nix flake lock" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          eval '"'"'nix flake update'"'"''
+run_gate "quoted eval nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          sudo bash -c '"'"'nix flake update'"'"''
+run_gate "sudo bash -c nix flake update" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          bash -c '"'"'nix eval --override-input child "path:${RUNNER_TEMP}/child" .#check'"'"''
+run_gate "bash -c path override without the read-only flag" fail "path input override"
+
+write_workflow "      - run: |
+          bash -c 'echo \"\$(nix flake update)\"'"
+run_gate "nested command substitution inside bash -c" fail "writes the tracked lock"
+
+write_workflow '      - run: |
+          bash -c "nix flake update --output-lock-file \"${RUNNER_TEMP}/flake-today.lock\""'
+run_gate "scratch output lock inside bash -c" pass
+
+write_workflow '      - run: |
+          bash -c "nix eval --no-write-lock-file --override-input child \"path:${RUNNER_TEMP}/child\" .#check"'
+run_gate "read-only path override inside bash -c" pass
+
+write_workflow '      - run: |
+          sh -c '"'"'echo nix flake update'"'"''
+run_gate "shell body that only prints a lock-write spelling" pass
+
+write_workflow '      - run: |
+          echo bash -c "nix flake update"'
+run_gate "quoted prose naming a shell and a lock write" pass
+
 write_workflow '      - run: |
           nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"'
 run_gate "scratch output lock" pass
@@ -469,4 +513,4 @@ write_workflow '      - run: |
           nix flake update --output-lock-file "${RUNNER_TEMP}/flake-today.lock"; nix flake lock'
 run_gate "second flake lock does not inherit the first command scratch lock" fail "writes the tracked lock"
 
-echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides and path flakes, cross-command flag donation, prefixed and substituted wrappers, shell/YAML command positions, quoted flag decoys, and lock copies"
+echo "PASS workflow lock-write gate rejects bare flake update/lock, unlockable path overrides and path flakes, cross-command flag donation, prefixed and substituted wrappers, nested shell -c bodies, shell/YAML command positions, quoted flag decoys, and lock copies"
