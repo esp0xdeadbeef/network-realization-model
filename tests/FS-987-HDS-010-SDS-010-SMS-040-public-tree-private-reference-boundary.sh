@@ -65,8 +65,16 @@ for repository in "${repositories[@]}"; do
   scan_repository() {
     local repository="$1" private="$2"
     if git -C "${repository}" rev-parse --git-dir >/dev/null 2>&1; then
-      ( cd "${repository}" && git ls-files -z ) \
-        | xargs -0 -r "${RG:-rg}" -n --no-messages --fixed-strings -- "${private}" --
+      # RUN THE SEARCH IN THE REPOSITORY, NOT IN THE CALLER.
+      # `git ls-files` emits paths relative to the sibling, so running `rg`
+      # from this repository's working directory made every sibling path
+      # resolve to a file that does not exist there. `--no-messages` hid the
+      # misses, and the guard reported PASS after reading only its own checkout.
+      # The failed run this guard exists for found a private name in a sibling,
+      # so a sibling scan that cannot fail is a weakened assertion, not a guard.
+      ( cd "${repository}" &&
+        git ls-files -z \
+          | xargs -0 -r "${RG:-rg}" -n --no-messages --fixed-strings -- "${private}" -- )
     else
       "${RG:-rg}" -n --hidden --no-messages --glob '!**/.git/**' \
         --fixed-strings -- "${private}" "${repository}" || true
