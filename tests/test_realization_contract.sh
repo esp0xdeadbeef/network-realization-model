@@ -6,14 +6,18 @@ workspace_root="$(cd "${repo_root}/.." && pwd)"
 tmp="$(mktemp -d "${TMPDIR:-/var/tmp}/realization-contract.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 
+example_dir="${workspace_root}/network-labs/examples/single-wan-uplink-static-egress"
+
+REALIZATION_INTENT_PATH="${example_dir}/intent.nix" \
+REALIZATION_INVENTORY_PATH="${example_dir}/inventory-nixos.nix" \
 nix eval --extra-experimental-features 'nix-command flakes' --impure --json --no-write-lock-file \
   --override-input network-labs "path:${workspace_root}/network-labs" \
   --override-input network-forwarding-model "path:${workspace_root}/network-forwarding-model" \
   --override-input network-compiler "path:${workspace_root}/network-compiler" \
   "path:${workspace_root}/network-control-plane-model#lib.x86_64-linux" --apply '
     lib: lib.compileAndBuildFromPaths {
-      inputPath = "/home/deadbeef/github/network-labs/examples/single-wan-uplink-static-egress/intent.nix";
-      inventoryPath = "/home/deadbeef/github/network-labs/examples/single-wan-uplink-static-egress/inventory-nixos.nix";
+      inputPath = builtins.getEnv "REALIZATION_INTENT_PATH";
+      inventoryPath = builtins.getEnv "REALIZATION_INVENTORY_PATH";
     }
   ' > "${tmp}/cpm.json" 2>"${tmp}/cpm.err" || { cat "${tmp}/cpm.err" >&2; exit 1; }
 
