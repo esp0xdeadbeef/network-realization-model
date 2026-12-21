@@ -1,11 +1,11 @@
 # THE CANONICAL-INPUT BOUNDARY FOR network-realization-model.
 #
-# FS-172-HDS-020-SDS-010-SMS-010: the consumed-path declaration is only a proof
+# FS-172: the consumed-path declaration is only a proof
 # when one named place reads the canonical input, and that place is the subject
 # of the audit. This module is the one production reader of the scoped CPM
 # output this repository consumes; `boundary/consumed-paths.nix` declares
 # exactly the fields copied below, and
-# `tests/FS-172-HDS-020-SDS-010-SMS-010-boundary-manifest.sh` proves the two
+# `tests/FS-172.sh` proves the two
 # sets agree in both directions.
 #
 # FS-161 Canonical Realization Authority Boundary: `network-realization-model`
@@ -16,8 +16,8 @@
 #
 # FS-167 Upstream Realization Coverage: `data` is the modeled network content
 # every in-scope path is accounted over, and the canonical collections are the
-# published facts the bundle projects for renderers. FS-310-HDS-040-SDS-010-SMS-100
-# is canonical-only renderer consumption; FS-310-HDS-040-SDS-010-SMS-101 names
+# published facts the bundle projects for renderers. FS-310
+# is canonical-only renderer consumption; FS-310 names
 # `canonicalPolicyRules` and `canonicalFirewallRules`.
 #
 # This module is a reader, not a default. It copies a field only when the
@@ -55,7 +55,7 @@
       # `bundle.network.data` and accounts for under upstream coverage.
       data = control_plane_model.data or null;
 
-      # FS-310-HDS-040-SDS-010-SMS-100: the producer's published canonical
+      # FS-310: the producer's published canonical
       # collections, projected onto the bundle for renderer consumption.
       canonicalForwarding = control_plane_model.canonicalForwarding or null;
       canonicalInterfaces = control_plane_model.canonicalInterfaces or null;
@@ -64,7 +64,7 @@
       canonicalRuntimeTargets = control_plane_model.canonicalRuntimeTargets or null;
       canonicalSites = control_plane_model.canonicalSites or null;
 
-      # FS-310-HDS-040-SDS-010-SMS-101: the ordered policy plan and the firewall
+      # FS-310: the ordered policy plan and the firewall
       # rule set (including its runtime-deferred address sets) are modeled facts,
       # not renderer construction.
       canonicalPolicyRules = control_plane_model.canonicalPolicyRules or null;

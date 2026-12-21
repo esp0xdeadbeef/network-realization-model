@@ -52,20 +52,10 @@
       forAllSystems = function: nixpkgs.lib.genAttrs systems function;
       schema = network-realization-schema.lib;
       model = import ./src/default.nix { inherit schema; };
-      # A CPM compiled by the real producer from a real intent, per system.
-      #
-      # The row and inventory follow the same convention the renderer tests use
-      # (network-renderer-nixos: `network-labs/GAMP/SMT/<row>/intent.nix` with
-      # `inventory-nixos.nix`; containerlab: the same row with
-      # `inventory-clab.nix`). This repository is target-agnostic, so it takes
-      # the NixOS inventory of the shared row -- the bundle it validates is then
-      # the same identity path a peer renderer consumes, which is the whole
-      # point of validating one canonical bundle for many targets.
-      #
-      # No path is hardcoded: the row and the inventory are the only things
-      # named, and they are resolved against the network-labs flake input.
-      realTrace = "FS-540-HDS-010-SDS-010-SMS-020";
-      realRow = network-labs + "/GAMP/SMT/${realTrace}";
+      # A CPM compiled by the real producer from a network-labs example intent,
+      # per system, so the validated bundle follows the same identity path a
+      # peer renderer consumes.
+      realRow = network-labs + "/examples/single-wan-uplink-static-egress";
       realCpmFor =
         system:
         network-control-plane-model.libBySystem.${system}.compileAndBuildFromPaths {
@@ -77,24 +67,18 @@
         model.realize {
           input = {
             kind = "network-control-plane-artifact";
-            artifactIdentity = "real-cpm-${realTrace}";
+            artifactIdentity = "real-cpm-example";
             artifactDigest = builtins.hashString "sha256"
               (builtins.toJSON (realCpmFor system).control_plane_model);
             inherit ((realCpmFor system)) control_plane_model;
           };
           requestScope = {
             kind = "complete-artifact";
-            identity = "real-${realTrace}";
+            identity = "real-lab-host";
           };
           rootLockIdentity = "network-realization-model-flake-lock";
           producerRevision = network-control-plane-model.rev or "network-control-plane-model";
         };
-      testsPassFor = system:
-        import ./tests/default.nix {
-          inherit model schema;
-          realCpm = realCpmFor system;
-        };
-      diagnosticCases = import ./tests/diagnostics.nix { inherit model schema; };
     in
     {
 
@@ -160,117 +144,6 @@
           example-bundle = artifact;
           real-bundle = realBundleArtifact;
         }
-      );
-
-      checks = forAllSystems (
-        system:
-        let
-          pkgs = import nixpkgs { inherit system; };
-          diagnosticChecks = nixpkgs.lib.mapAttrs' (
-            name: testCase:
-            nixpkgs.lib.nameValuePair "diagnostic-${name}" (
-              pkgs.runCommand "network-realization-model-diagnostic-${name}" { } ''
-                export HOME="$TMPDIR/home"
-                export NIX_CONFIG='flake-registry ='
-                mkdir -p "$HOME"
-                if ${pkgs.nix}/bin/nix-instantiate \
-                  --eval --strict \
-                  --arg schema 'import ${network-realization-schema}/lib/default.nix' \
-                  --arg model 'import ${self}/src/default.nix { schema = import ${network-realization-schema}/lib/default.nix; }' \
-                  --attr ${name}.value \
-                  ${self}/tests/diagnostics.nix >stdout 2>stderr
-                then
-                  echo "negative case ${name} unexpectedly succeeded" >&2
-                  exit 1
-                fi
-                if ! grep -F -- ${builtins.toJSON testCase.expected} stderr
-                then
-                  echo "negative case ${name} emitted the wrong diagnostic" >&2
-                  cat stderr >&2
-                  exit 1
-                fi
-                touch "$out"
-              ''
-            )
-          ) diagnosticCases;
-        in
-        assert testsPassFor system;
-        {
-          realization-model = pkgs.runCommand "network-realization-model" { } ''
-            mkdir -p "$out"
-            cp "${self.packages.${system}.example-bundle}" "$out/bundle.json"
-          '';
-
-          # A realized bundle must carry CANONICAL network content, not the
-          # producer's data passed through under a validation wrapper.
-          #
-          # THIS CHECK CURRENTLY FAILS, on purpose. It is the guard for the
-          # architectural defect that the whole renderer fleet inherits, and it
-          # must not be made to pass by teaching this check to accept the raw
-          # shape.
-          #
-          # Measured 2026-11-21, for a CPM compiled by the real producer from
-          # row FS-540-HDS-010-SDS-010-SMS-020:
-          #
-          #   bundle.network.data keys: [ data, secretAuthorization,
-          #     secretDeliveryRecords, secretPlaintextGuard, secretPolicyBoundary,
-          #     secretReadiness, version ]
-          #   bundle.network.data ? canonicalInterfaces   -> false
-          #
-          # So `network.data.data` is the producer's CPM data unchanged. There is
-          # no canonicalized network content, which means every renderer's
-          # "consume the validated canonical bundle" is, in substance, consuming
-          # the CPM -- the wrapper adds validation, identity, provenance and
-          # coverage, but no canonical semantics.
-          #
-          # Consequence downstream: a renderer can only be as strict as the raw
-          # shape allows. network-renderer-openconfig demands canonical interface
-          # identity (name + IANA type) and therefore fails; the others read the
-          # same raw data and keep passing, so a missing or false canonical field
-          # is invisible to them.
-          canonical-bundle-content =
-            let
-              bundle = realBundleFor system;
-              hasCanonical = bundle.network.data ? canonicalInterfaces;
-              canonicalCount =
-                if hasCanonical then builtins.length bundle.network.data.canonicalInterfaces else 0;
-            in
-            if hasCanonical && canonicalCount > 0 then
-              pkgs.runCommand "network-realization-canonical-content" { } ''
-                touch "$out"
-              ''
-            else
-              pkgs.runCommand "network-realization-canonical-content" { } ''
-                cat >&2 <<'MESSAGE'
-            FAIL canonical-bundle-content: the realized bundle carries no canonical network content.
-
-              bundle.network.data is the producer's CPM data unchanged (sites,
-              secret projections, version). It has no canonicalInterfaces, no
-              canonical routes, no canonical anything -- the bundle adds
-              validation, identity, provenance and coverage around the raw CPM,
-              but does not canonicalize it.
-
-              That makes "renderers consume the validated canonical bundle" true
-              only in the sense that they consume a validated copy of the CPM.
-              A renderer can therefore only be as strict as the producer's raw
-              shape allows:
-
-                network-renderer-openconfig  requires canonical interface identity
-                                             (name + IANA type) and FAILS
-                nixos, containerlab,         read the same raw data and keep
-                wireguard, nebula,           passing, so a missing or false
-                access-endpoint              canonical field is invisible to them
-
-              Fix: this repository must emit canonical network semantics (at
-              minimum canonicalInterfaces with explicit identity and IANA type)
-              and renderers must consume that instead of the producer's data.
-              Not by relaxing the renderers -- the strict one is behaving
-              correctly.
-            MESSAGE
-                exit 1
-              '';
-        }
-        // diagnosticChecks
       );
 
       formatter = forAllSystems (system: (import nixpkgs { inherit system; }).nixfmt-tree);

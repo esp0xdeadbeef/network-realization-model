@@ -56,7 +56,7 @@
     profile = "full";
     shape = "object";
     required = false;
-    why = "which interfaces feed a policy table (FS-310-HDS-020-SDS-010-SMS-060)";
+    why = "which interfaces feed a policy table (FS-310)";
   }
   {
     path = [ "**" "networkBehavior" ];
@@ -70,7 +70,7 @@
     profile = "full";
     shape = "object";
     required = false;
-    why = "the source prefixes an ingress selects (FS-380-HDS-020-SDS-010-SMS-050); absent, the renderer has no `From` to map";
+    why = "the source prefixes an ingress selects (FS-380); absent, the renderer has no `From` to map";
   }
   {
     path = [ "**" "policyRoutingSourcePrefixes" "*" "*" "family" ];
@@ -176,8 +176,8 @@
     profile = "full";
     shape = "array";
     required = true;
-    verified = "tests/FS-310-HDS-040-SDS-010-SMS-101-renderer-neutral-plan.sh (G1: survives realize + view; runtimeAddressSets)";
-    why = "THE FIREWALL RULE SET, one entry per target that needs a firewall, published by CPM (`src/cpm/canonical-firewall-rules.nix`). The renderer maps the model pairs into nft text and fails the render with FS-310-HDS-010-SDS-010-SMS-110 rather than build policy. `required = true` is the gate that stops the renderer-side construction coming back.";
+    verified = "tests/FS-310.sh (G1: survives realize + view; runtimeAddressSets)";
+    why = "THE FIREWALL RULE SET, one entry per target that needs a firewall, published by CPM (`src/cpm/canonical-firewall-rules.nix`). The renderer maps the model pairs into nft text and fails the render with FS-310 rather than build policy. `required = true` is the gate that stops the renderer-side construction coming back.";
   }
   {
     path = [ "**" "canonicalFirewallRules" "*" "target" ];
@@ -242,8 +242,8 @@
     profile = "full";
     shape = "array";
     required = true;
-    verified = "tests/FS-310-HDS-040-SDS-010-SMS-101-renderer-neutral-plan.sh (G1: survives realize + view)";
-    why = "THE POLICY PLAN: the ordered ip-rule set per target, published by CPM (`src/cpm/canonical-policy-rules.nix`) and projected unchanged. A target that carries policy scope (an allocation table or a lane table) must receive one; the renderer maps it one-to-one into `[RoutingPolicyRule]` and fails closed with FS-310-HDS-040-SDS-010-SMS-101 rather than construct rules. `required = true` is the gate that stops the renderer-side construction coming back.";
+    verified = "tests/FS-310.sh (G1: survives realize + view)";
+    why = "THE POLICY PLAN: the ordered ip-rule set per target, published by CPM (`src/cpm/canonical-policy-rules.nix`) and projected unchanged. A target that carries policy scope (an allocation table or a lane table) must receive one; the renderer maps it one-to-one into `[RoutingPolicyRule]` and fails closed with FS-310 rather than construct rules. `required = true` is the gate that stops the renderer-side construction coming back.";
   }
   {
     path = [ "**" "canonicalPolicyRules" "*" "target" ];
@@ -314,7 +314,7 @@
     shape = "array";
     required = false;
     scope = "binding";
-    why = "the explicit guest-NIC set (FS-982-HDS-010-SDS-010-SMS-130); absent for container-hosted targets";
+    why = "the explicit guest-NIC set (FS-982); absent for container-hosted targets";
   }
   {
     path = [ "**" "categories" "deployment" "vmTargets" "*" "nics" "*" "hostAdapter" ];

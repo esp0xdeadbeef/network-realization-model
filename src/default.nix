@@ -172,7 +172,7 @@ let
   # See src/structural-view.nix for why it lives here and not in a renderer.
   structuralViewFor = import ./structural-view.nix;
 
-  # THE DECLARED CANONICAL-INPUT READS (FS-172-HDS-020-SDS-010-SMS-010).
+  # THE DECLARED CANONICAL-INPUT READS (FS-172).
   # `lib/boundary/cpm-input.nix` is the one production reader of the scoped CPM
   # output; its fields are exactly the pointers declared in
   # `boundary/consumed-paths.nix`. A fact read through a different name here
@@ -237,7 +237,7 @@ let
       # The producer's published canonical collections, whichever name the
       # producer gave the stage it wraps them in.
       #
-      # FS-310-HDS-040-SDS-010-SMS-100 (canonical-only consumption): the schema's
+      # FS-310 (canonical-only consumption): the schema's
       # `bundle.canonicalCollections` list is CLOSED, and the projection two
       # lines below filters by it. That filter is where a collection the producer
       # publishes -- and the schema does not list -- is DROPPED. It is dropped
@@ -267,7 +267,7 @@ let
           true
         else
           fail "NR_CANONICAL_COLLECTION_DROPPED" "/canonical/${builtins.head undeclaredSchemaCollections}"
-            "FS-310-HDS-040-SDS-010-SMS-100: network-realization-schema/schema/default.nix -> bundle.canonicalCollections names '${builtins.head undeclaredSchemaCollections}', but boundary/consumed-paths.nix does not declare it, so the projection would drop it. Declare the pointer in boundary/consumed-paths.nix and read it in lib/boundary/cpm-input.nix: ${builtins.concatStringsSep ", " undeclaredSchemaCollections}";
+            "FS-310: network-realization-schema/schema/default.nix -> bundle.canonicalCollections names '${builtins.head undeclaredSchemaCollections}', but boundary/consumed-paths.nix does not declare it, so the projection would drop it. Declare the pointer in boundary/consumed-paths.nix and read it in lib/boundary/cpm-input.nix: ${builtins.concatStringsSep ", " undeclaredSchemaCollections}";
       publishedCanonical = builtins.filter (
         name:
         hasPrefix "canonical" name
@@ -281,7 +281,7 @@ let
           true
         else
           fail "NR_CANONICAL_COLLECTION_DROPPED" "/canonical/${builtins.head unlistedCollections}"
-            "FS-310-HDS-040-SDS-010-SMS-100: the producer publishes '${builtins.head unlistedCollections}', but network-realization-schema/schema/default.nix -> bundle.canonicalCollections does not list it, so this projection would drop it and hand every renderer a bundle that validates and is missing published facts. Add it to that list (and remove the names the producer no longer publishes) in the schema, or stop publishing it in the producer: ${builtins.concatStringsSep ", " unlistedCollections}";
+            "FS-310: the producer publishes '${builtins.head unlistedCollections}', but network-realization-schema/schema/default.nix -> bundle.canonicalCollections does not list it, so this projection would drop it and hand every renderer a bundle that validates and is missing published facts. Add it to that list (and remove the names the producer no longer publishes) in the schema, or stop publishing it in the producer: ${builtins.concatStringsSep ", " unlistedCollections}";
       present = builtins.filter (
         name:
         let
@@ -509,7 +509,7 @@ let
     else
       fail "NR_SCOPE_ESCAPE" (builtins.head escaped) "path is outside the declared request scope";
 
-  # FS-310-HDS-040-SDS-010-SMS-100 (canonical-only consumption) and FS-161 (the
+  # FS-310 (canonical-only consumption) and FS-161 (the
   # canonical path is the trace): a canonical record is part of the artifact only
   # when the GAMP chain accounts for it. "Accounts for it" is not an opinion here:
   # `schema.canonicalCoverageRows` derives one row per CPM leaf, and a record whose
@@ -946,7 +946,7 @@ let
             };
           in
           builtins.deepSeq _bindingReleased checked;
-      # FS-310-HDS-040-SDS-010-SMS-100 — RENDERER CANONICAL-ONLY CONSUMPTION
+      # FS-310 — RENDERER CANONICAL-ONLY CONSUMPTION
       #
       # The row says: "Every `network-renderer-*` module shall receive network-semantic
       # input only as one validated canonical realization bundle ... CPM output is
@@ -971,7 +971,7 @@ let
       withdrawn =
         what:
         throw (
-          "FS-310-HDS-040-SDS-010-SMS-100: '${what}' is not a renderer input. A renderer "
+          "FS-310: '${what}' is not a renderer input. A renderer "
           + "receives network semantics only as the validated bundle's 'canonical' "
           + "collections; the plain control-plane model the bundle wraps is upstream "
           + "authority for network-realization-model and is not a public renderer input. "
@@ -993,7 +993,7 @@ let
           bundle.canonical
         else
           throw (
-            "FS-310-HDS-040-SDS-010-SMS-100: the bundle carries no 'canonical' section, so "
+            "FS-310: the bundle carries no 'canonical' section, so "
             + "this renderer has nothing it is allowed to map. The projection is done by "
             + "network-realization-model/lib.realize -> canonicalFor; a bundle without it "
             + "was built outside the producer handoff."

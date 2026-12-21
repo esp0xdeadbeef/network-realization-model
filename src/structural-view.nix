@@ -3,7 +3,7 @@
 # WHY THIS LIVES IN network-realization-model
 # -------------------------------------------
 # A renderer may map the bundle's canonical collections and nothing else
-# (FS-310-HDS-040-SDS-010-SMS-100): the plain control-plane model is upstream
+# (FS-310): the plain control-plane model is upstream
 # authority, and `validateRendererInput` withdraws every name that handed it back
 # (`controlPlaneEnvelope`, `semanticModel`, `semanticArtifact`).
 #
@@ -15,7 +15,7 @@
 # `s88/Unit/mapping/canonical-structural-view.nix`, which built `model.data` from
 # `canonicalSites.byEnterprise` and dropped `canonicalSites` itself, so the
 # renderer's own firewall lookup then could not find the site record it needed
-# (measured: FS-540-HDS-010-SDS-010-SMS-042 and -020 on network-renderer-nixos).
+# (measured: FS-540 and -020 on network-renderer-nixos).
 #
 # A renderer-local parallel network model is the same violation in a different
 # shape, so the view is built here, once, from the bundle's canonical collections
